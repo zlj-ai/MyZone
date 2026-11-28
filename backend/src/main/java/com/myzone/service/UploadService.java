@@ -2,6 +2,7 @@ package com.myzone.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.myzone.common.ApiException;
+import com.myzone.dto.InstantUploadRequest;
 import com.myzone.config.AppProperties;
 import com.myzone.crypto.ChunkCrypto;
 import com.myzone.crypto.EncryptedStreams;
@@ -235,6 +236,71 @@ public class UploadService {
         }
         storage.deleteBatch(properties.getMinio().getBucketParts(), partKeys);
         taskMapper.deleteById(uploadId);
+    }
+
+    // ---------- 秒传(同用户内容去重) ----------
+
+    /**
+     * 秒传:客户端流式计算明文 SHA-256,若同一用户已有相同内容的文件,
+     * 直接复用其密文对象建立新记录(同 DEK 同明文 = 同密文,无密码学问题),跳过上传。
+     * 未命中返回 null,客户端回退到正常分片上传。
+     */
+    @Transactional
+    public FileItem instant(long userId, com.myzone.dto.InstantUploadRequest req) {
+        if (req.size() == 0) {
+            return null; // 空文件走正常上传,对象只有文件头
+        }
+        FileInfo hit = fileMapper.selectOne(new LambdaQueryWrapper<FileInfo>()
+                .eq(FileInfo::getUserId, userId)
+                .eq(FileInfo::getSha256, req.sha256().toLowerCase())
+                .eq(FileInfo::getIsFolder, false)
+                .eq(FileInfo::getStatus, FileService.STATUS_NORMAL)
+                .isNotNull(FileInfo::getStorageKey)
+                .last("LIMIT 1"));
+        log.info("秒传查询: userId={} sha={} size={} hit={}", userId,
+                req.sha256().substring(0, 8) + "…", req.size(), hit == null ? "null" : hit.getId());
+        if (hit == null || hit.getSize() == null || !hit.getSize().equals(req.size())
+                || hit.getNonce() == null || hit.getSha256() == null) {
+            return null;
+        }
+
+        User user = userMapper.selectById(userId);
+        long used = user.getUsedBytes() == null ? 0 : user.getUsedBytes();
+        long quota = user.getQuotaBytes() == null ? 0 : user.getQuotaBytes();
+        if (used + req.size() > quota) {
+            throw new ApiException("空间不足:已用 " + human(used) + ",配额 " + human(quota)
+                    + ",无法再存入 " + human(req.size()));
+        }
+        if (req.parentId() != null) {
+            FileInfo parent = fileService.getOwned(userId, req.parentId());
+            if (!Boolean.TRUE.equals(parent.getIsFolder())) {
+                throw new ApiException("目标位置不是文件夹");
+            }
+        }
+        String name = FileService.sanitizeName(req.name());
+        String finalName = fileService.autoRenameName(userId, req.parentId(), name);
+        String mime = MimeUtil.detect(finalName);
+
+        FileInfo file = new FileInfo();
+        file.setUserId(userId);
+        file.setParentId(req.parentId());
+        file.setName(finalName);
+        file.setIsFolder(false);
+        file.setSize(req.size());
+        file.setMime(mime);
+        file.setCategory(MimeUtil.categoryOf(mime, finalName));
+        file.setStorageKey(hit.getStorageKey());
+        file.setNonce(hit.getNonce());
+        file.setSha256(hit.getSha256());
+        file.setStatus(FileService.STATUS_NORMAL);
+        file.setCreatedAt(LocalDateTime.now());
+        file.setUpdatedAt(LocalDateTime.now());
+        fileMapper.insert(file);
+        userMapper.addUsedBytes(userId, req.size());
+        log.info("秒传命中: user={} file={} size={} sha256={}", userId, finalName, req.size(),
+                req.sha256().substring(0, 8) + "…");
+        thumbnailService.postProcess(file.getId());
+        return FileItem.from(file, null);
     }
 
     // ---------- 工具 ----------

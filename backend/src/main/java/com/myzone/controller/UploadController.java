@@ -2,6 +2,7 @@ package com.myzone.controller;
 
 import com.myzone.common.ApiResponse;
 import com.myzone.dto.FileItem;
+import com.myzone.dto.InstantUploadRequest;
 import com.myzone.dto.UploadInitRequest;
 import com.myzone.dto.UploadInitResponse;
 import com.myzone.security.SecurityUtils;
@@ -35,6 +36,12 @@ public class UploadController {
     @PostMapping("/init")
     public ApiResponse<UploadInitResponse> init(@Valid @RequestBody UploadInitRequest req) {
         return ApiResponse.ok(uploadService.init(SecurityUtils.currentUser().id(), req));
+    }
+
+    /** 秒传:命中返回文件记录,未命中返回 null(客户端回退分片上传)。 */
+    @PostMapping("/instant")
+    public ApiResponse<FileItem> instant(@Valid @RequestBody InstantUploadRequest req) {
+        return ApiResponse.ok(uploadService.instant(SecurityUtils.currentUser().id(), req));
     }
 
     @PostMapping("/{uploadId}/chunk")

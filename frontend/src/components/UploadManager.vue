@@ -24,6 +24,7 @@
           <template v-if="item.state === 'error'"><span style="color:#f56c6c">{{ item.error }}</span></template>
           <template v-else-if="item.state === 'done'">已完成 ✓</template>
           <template v-else-if="item.state === 'paused'">已暂停</template>
+          <template v-else-if="item.state === 'hashing'">正在计算文件指纹(秒传校验){{ item.progress }}%</template>
           <template v-else>
             {{ formatSize(item.uploadedBytes) }} / {{ formatSize(item.size) }}
             <span v-if="item.speed"> · {{ formatSize(item.speed) }}/s</span>

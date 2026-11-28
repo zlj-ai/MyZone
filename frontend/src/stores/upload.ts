@@ -7,7 +7,7 @@ export interface UploadItem {
   name: string
   size: number
   parentId: number | null
-  state: 'waiting' | 'uploading' | 'paused' | 'done' | 'error'
+  state: 'waiting' | 'hashing' | 'uploading' | 'paused' | 'done' | 'error'
   progress: number
   uploadedBytes: number
   speed: number
@@ -16,6 +16,18 @@ export interface UploadItem {
   totalChunks: number
   chunkSize: number
   error: string
+}
+
+async function fileSha256(file: File, onProgress: (p: number) => void): Promise<string> {
+  const { SHA256 } = await import('hash-wasm')
+  const hasher = await SHA256.create()
+  const chunkSize = 8 * 1024 * 1024
+  for (let off = 0; off < file.size; off += chunkSize) {
+    const buf = await file.slice(off, Math.min(off + chunkSize, file.size)).arrayBuffer()
+    hasher.update(new Uint8Array(buf))
+    onProgress(Math.min(99, Math.round(((off + chunkSize) / Math.max(file.size, 1)) * 100)))
+  }
+  return hasher.digest('hex')
 }
 
 let runnerRunning = false
@@ -61,9 +73,20 @@ export const useUploadStore = defineStore('upload', {
       }
     },
     async uploadOne(item: UploadItem) {
-      item.state = 'uploading'
       try {
+        // 0. 计算整文件 SHA-256,尝试秒传(同一用户相同内容直接复用密文对象)
+        if (!item.uploadId) {
+          item.state = 'hashing'
+          const sha = await fileSha256(item.file, (p) => { item.progress = p })
+          item.progress = 100
+          const hit = await uploadApi.instant(item.name, item.size, item.parentId, sha)
+          if (hit) {
+            item.state = 'done'
+            return
+          }
+        }
         // 1. 初始化(或恢复)任务
+        item.state = 'uploading'
         if (!item.uploadId) {
           const init = await uploadApi.init(item.name, item.size, item.parentId)
           item.uploadId = init.uploadId

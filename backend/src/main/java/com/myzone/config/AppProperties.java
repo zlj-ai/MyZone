@@ -12,6 +12,8 @@ public class AppProperties {
 
     private Jwt jwt = new Jwt();
     private String dataDir = "./data";
+    /** 回收站保留天数,超过自动彻底清理;0 = 关闭 */
+    private int trashRetentionDays = 30;
     private Upload upload = new Upload();
     private Minio minio = new Minio();
     private Thumbnail thumbnail = new Thumbnail();

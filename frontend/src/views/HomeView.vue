@@ -49,6 +49,10 @@
             <el-option label="按大小" value="size" />
             <el-option label="按时间" value="createdAt" />
           </el-select>
+          <el-tooltip :content="sortDir === 'asc' ? '当前升序,点击切换降序' : '当前降序,点击切换升序'">
+            <el-button :icon="sortDir === 'asc' ? CaretTop : CaretBottom" @click="toggleSortDir"
+                       v-if="isFileSection" />
+          </el-tooltip>
           <el-radio-group v-model="viewMode" size="small" v-if="isFileSection">
             <el-radio-button value="grid">网格</el-radio-button>
             <el-radio-button value="list">列表</el-radio-button>
@@ -86,9 +90,19 @@
         <el-button size="small" link @click="selection.clear()">取消选择</el-button>
       </div>
 
-      <!-- 加载中 -->
-      <div v-if="loading" style="padding: 60px; text-align: center">
-        <el-icon class="is-loading" :size="30"><Loading /></el-icon>
+      <!-- 加载中骨架屏 -->
+      <div v-if="loading" class="skeleton-wrap" :class="{ 'sk-grid': viewMode === 'grid' && isFileSection }">
+        <template v-if="viewMode === 'grid' && isFileSection">
+          <div class="sk-card" v-for="n in 8" :key="n">
+            <el-skeleton animated>
+              <template #template>
+                <el-skeleton-item variant="rect" class="sk-thumb" />
+                <el-skeleton-item variant="text" style="width: 80%; display: block; margin: 8px auto 4px" />
+              </template>
+            </el-skeleton>
+          </div>
+        </template>
+        <el-skeleton v-else animated :rows="8" style="width: 100%" />
       </div>
 
       <!-- 空状态 -->
@@ -100,18 +114,21 @@
              :class="{ selected: selection.has(item.id) }" @click="openItem(item)">
           <el-checkbox class="check" :model-value="selection.has(item.id)" @click.stop
                        @change="toggleSelect(item.id)" />
-          <el-dropdown class="more" trigger="click">
-            <el-button circle size="small" @click.stop>⋯</el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-if="!item.isFolder" @click="downloadOne(item)">下载</el-dropdown-item>
-                <el-dropdown-item v-if="!item.isFolder" @click="openShare(item)">分享</el-dropdown-item>
-                <el-dropdown-item @click="renameItem(item)">重命名</el-dropdown-item>
-                <el-dropdown-item @click="moveOne(item)">移动</el-dropdown-item>
-                <el-dropdown-item @click="deleteOne(item)" divided>删除</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <div class="more" @click.stop>
+            <el-dropdown trigger="click">
+              <el-button circle size="small">⋯</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="!item.isFolder" @click="downloadOne(item)">下载</el-dropdown-item>
+                  <el-dropdown-item v-if="!item.isFolder" @click="openShare(item)">分享</el-dropdown-item>
+                  <el-dropdown-item @click="showDetail(item)">详情</el-dropdown-item>
+                  <el-dropdown-item @click="renameItem(item)">重命名</el-dropdown-item>
+                  <el-dropdown-item @click="moveOne(item)">移动</el-dropdown-item>
+                  <el-dropdown-item @click="deleteOne(item)" divided>删除</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
           <div class="thumb">
             <img v-if="item.hasThumb && thumbOk[item.id] !== false" :src="fileApi.thumbUrl(item.id)"
                  @error="thumbOk[item.id] = false" loading="lazy" />
@@ -161,6 +178,7 @@
                 <template v-else>
                   <el-button v-if="!item.isFolder" link type="primary" @click="downloadOne(item)">下载</el-button>
                   <el-button v-if="!item.isFolder" link type="primary" @click="openShare(item)">分享</el-button>
+                  <el-button link @click="showDetail(item)">详情</el-button>
                   <el-button link @click="renameItem(item)">改名</el-button>
                   <el-button link @click="moveOne(item)">移动</el-button>
                   <el-button link type="danger" @click="deleteOne(item)">删除</el-button>
@@ -204,6 +222,23 @@
       </template>
     </el-dialog>
 
+    <!-- 文件详情 -->
+    <el-dialog v-model="detailDlg.visible" :title="detailDlg.item?.name || '文件详情'" width="500px">
+      <el-descriptions :column="1" border size="small" v-if="detailDlg.item">
+        <el-descriptions-item label="类型">
+          {{ categoryIcon(detailDlg.item) }} {{ typeName(detailDlg.item) }}
+        </el-descriptions-item>
+        <el-descriptions-item label="大小">{{ detailDlg.item.isFolder ? '-' : formatSize(detailDlg.item.size) }}</el-descriptions-item>
+        <el-descriptions-item label="MIME" v-if="detailDlg.item.mime">{{ detailDlg.item.mime }}</el-descriptions-item>
+        <el-descriptions-item label="SHA-256" v-if="detailDlg.item.sha256">
+          <span class="sha-mono" :title="detailDlg.item.sha256">{{ detailDlg.item.sha256.slice(0, 32) }}…</span>
+          <el-button link size="small" type="primary" @click="copySha(detailDlg.item!.sha256!)">复制</el-button>
+        </el-descriptions-item>
+        <el-descriptions-item label="修改时间">{{ formatDate(detailDlg.item.updatedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="位置" v-if="detailDlg.item.path">{{ detailDlg.item.path }}</el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
+
     <!-- 修改密码 -->
     <el-dialog v-model="pwdDlg.visible" title="修改密码" width="380px">
       <el-form label-width="80px">
@@ -238,7 +273,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElImageViewer } from 'element-plus'
-import { Search, FolderAdd, Upload, Loading } from '@element-plus/icons-vue'
+import { Search, FolderAdd, Upload, CaretTop, CaretBottom } from '@element-plus/icons-vue'
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
 import { authApi } from '../api/auth'
@@ -274,6 +309,7 @@ const keyword = ref('')
 const searchMode = ref(false)
 const viewMode = ref<'grid' | 'list'>('grid')
 const sortBy = ref('name')
+const sortDir = ref<'asc' | 'desc'>('asc')
 const loading = ref(false)
 const selection = reactive(new Set<number>())
 const thumbOk = reactive<Record<number, boolean>>({})
@@ -288,6 +324,7 @@ const audioDlg = reactive({ visible: false, name: '', url: '' })
 const pdfDlg = reactive({ visible: false, name: '', url: '' })
 const textDlg = reactive({ visible: false, name: '', content: '', fileId: 0, editing: false, editContent: '', saving: false })
 const pwdDlg = reactive({ visible: false, old: '', next: '', confirm: '', saving: false })
+const detailDlg = reactive({ visible: false, item: null as FileItem | null })
 const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
 
 const isFileSection = computed(() => section.value !== 'trash' && section.value !== 'shares')
@@ -349,7 +386,7 @@ async function load() {
         category: section.value === 'all' ? undefined : section.value.toUpperCase(),
         keyword: searchMode.value ? keyword.value : undefined,
         page: page.value, size,
-        sortBy: sortBy.value, sortOrder: 'asc'
+        sortBy: sortBy.value, sortOrder: sortDir.value
       })
       items.value = r.records
       total.value = r.total
@@ -361,6 +398,33 @@ async function load() {
     }
   } finally {
     loading.value = false
+  }
+}
+
+function toggleSortDir() {
+  sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  load()
+}
+
+function typeName(item: FileItem): string {
+  if (item.isFolder) return '文件夹'
+  const map: Record<string, string> = {
+    IMAGE: '图片', VIDEO: '视频', AUDIO: '音频', DOCUMENT: '文档', OTHER: '文件'
+  }
+  return map[item.category] || '文件'
+}
+
+function showDetail(item: FileItem) {
+  detailDlg.item = item
+  detailDlg.visible = true
+}
+
+async function copySha(sha: string) {
+  try {
+    await navigator.clipboard.writeText(sha)
+    ElMessage.success('SHA-256 已复制')
+  } catch {
+    ElMessage.warning('复制失败')
   }
 }
 
@@ -642,17 +706,27 @@ async function doChangePassword() {
 <style scoped>
 .home { display: flex; height: 100vh; }
 .sidebar {
-  width: 200px; background: #fff; border-right: 1px solid #ebeef5;
+  width: 200px; background: rgba(255, 255, 255, 0.9); border-right: 1px solid #ebeef5;
   display: flex; flex-direction: column; padding: 16px 12px; flex-shrink: 0;
 }
 .brand { font-size: 20px; font-weight: 700; padding: 4px 8px 16px; }
 .nav { flex: 1; }
 .nav-item {
   padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 14px;
-  margin-bottom: 2px; transition: background 0.15s;
+  margin-bottom: 2px; transition: background 0.2s, color 0.2s, transform 0.2s;
+  position: relative;
 }
-.nav-item:hover { background: #f5f7fa; }
-.nav-item.active { background: #ecf5ff; color: #409eff; font-weight: 600; }
+.nav-item::before {
+  content: '';
+  position: absolute; left: 0; top: 25%; bottom: 25%; width: 3px;
+  border-radius: 2px; background: linear-gradient(180deg, #409eff, #36cfc9);
+  opacity: 0; transform: scaleY(0); transition: all 0.25s ease;
+}
+.nav-item:hover { background: #f5f7fa; transform: translateX(2px); }
+.nav-item.active {
+  background: #ecf5ff; color: #409eff; font-weight: 600;
+}
+.nav-item.active::before { opacity: 1; transform: scaleY(1); }
 .ni { margin-right: 8px; }
 .storage { padding: 10px 8px 0; border-top: 1px solid #f0f2f5; }
 
@@ -662,12 +736,13 @@ async function doChangePassword() {
   margin-bottom: 14px; flex-wrap: wrap;
 }
 .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.crumb { cursor: pointer; }
+.crumb { cursor: pointer; transition: color 0.15s; }
 .crumb:hover { color: #409eff; }
 .batch-bar {
-  background: #ecf5ff; border: 1px solid #d9ecff; border-radius: 8px;
+  background: #ecf5ff; border: 1px solid #d9ecff; border-radius: 10px;
   padding: 8px 14px; margin-bottom: 12px; font-size: 13px;
   display: flex; align-items: center; gap: 8px;
+  animation: batchIn 0.25s ease backwards;
 }
 .file-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .file-table th, .file-table td {
@@ -677,4 +752,9 @@ async function doChangePassword() {
 .file-table tr:hover td { background: #f5f7fa; }
 .fname .icon { margin-right: 2px; }
 .fname:hover { color: #409eff; }
+.file-table tbody tr { transition: background 0.15s; }
+@keyframes batchIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 </style>

@@ -48,6 +48,7 @@ myzone:
     expire-days: 7
     share-token-hours: 4
   data-dir: ${MYZONE_DATA_DIR:./data}
+  trash-retention-days: ${MYZONE_TRASH_RETENTION_DAYS:30}
   upload:
     chunk-size: 8388608        # 8 MiB,必须是加密块(1MiB)的整数倍
   minio:

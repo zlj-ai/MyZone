@@ -4,6 +4,8 @@ export const uploadApi = {
   init: (name: string, size: number, parentId: number | null) =>
     http.post<unknown, { uploadId: string; chunkSize: number; totalChunks: number; uploadedIndexes: number[] }>(
       '/upload/init', { name, size, parentId }),
+  instant: (name: string, size: number, parentId: number | null, sha256: string) =>
+    http.post<unknown, import('../types').FileItem | null>('/upload/instant', { name, size, parentId, sha256 }),
   status: (uploadId: string) =>
     http.get<unknown, { uploadId: string; chunkSize: number; totalChunks: number; uploadedIndexes: number[] }>(
       `/upload/${uploadId}/status`),

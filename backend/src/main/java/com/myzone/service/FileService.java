@@ -343,6 +343,35 @@ public class FileService {
         return freed;
     }
 
+    /** 清理超过保留期的回收站项(跨全部用户),返回清理的顶层项数量。 */
+    public int purgeExpiredTrash(int days) {
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(days);
+        List<FileInfo> expired = fileMapper.selectList(new LambdaQueryWrapper<FileInfo>()
+                .eq(FileInfo::getStatus, STATUS_TRASH)
+                .lt(FileInfo::getDeletedAt, cutoff));
+        if (expired.isEmpty()) {
+            return 0;
+        }
+        Set<Long> deletedIds = new HashSet<>();
+        for (FileInfo f : expired) {
+            deletedIds.add(f.getId());
+        }
+        int count = 0;
+        for (FileInfo f : expired) {
+            if (f.getParentId() != null && deletedIds.contains(f.getParentId())) {
+                continue; // 由顶层项统一清理
+            }
+            List<FileInfo> subtree = new ArrayList<>();
+            subtree.add(f);
+            if (Boolean.TRUE.equals(f.getIsFolder())) {
+                subtree.addAll(collectDescendants(f.getUserId(), f.getId(), STATUS_TRASH));
+            }
+            purgeList(f.getUserId(), subtree);
+            count++;
+        }
+        return count;
+    }
+
     // ---------- 打包下载 ----------
 
     public record ZipEntry(String zipPath, FileInfo file) {
