@@ -40,6 +40,7 @@ public class FileService {
     private final UserMapper userMapper;
     private final StorageClient storage;
     private final AppProperties properties;
+    private final DekResolver dekResolver;
 
     // ---------- 查询 ----------
 
@@ -194,6 +195,66 @@ public class FileService {
             fileMapper.updateById(f);
         }
     }
+
+    /** 文本文件在线编辑保存:生成新文件随机数(防 GCM Nonce 复用)整体重加密写回。 */
+    public FileItem updateTextContent(long userId, long id, String content) {
+        FileInfo f = getOwned(userId, id);
+        if (Boolean.TRUE.equals(f.getIsFolder())) {
+            throw new ApiException("文件夹不支持在线编辑");
+        }
+        if (f.getStatus() != STATUS_NORMAL) {
+            throw new ApiException("回收站中的文件不支持在线编辑");
+        }
+        String mime = f.getMime() == null ? "" : f.getMime().toLowerCase();
+        boolean textLike = mime.startsWith("text/")
+                || mime.equals("application/json") || mime.equals("application/xml");
+        if (!textLike) {
+            throw new ApiException("仅文本类文件支持在线编辑");
+        }
+        if (f.getSize() != null && f.getSize() > MAX_EDIT_BYTES) {
+            throw new ApiException("文件超过 2MB,请下载后编辑");
+        }
+        byte[] plain = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (plain.length > MAX_EDIT_BYTES) {
+            throw new ApiException("编辑后的内容超过 2MB");
+        }
+        if (f.getStorageKey() == null) {
+            throw new ApiException("文件数据缺失");
+        }
+
+        javax.crypto.SecretKey dek = dekResolver.resolve(userId);
+        byte[] nonce = com.myzone.crypto.GcmCipher.randomBytes(com.myzone.crypto.ChunkCrypto.NONCE_LENGTH);
+        byte[] header = com.myzone.crypto.EncryptedStreams.buildHeader(nonce);
+        byte[] ct = plain.length == 0 ? new byte[0]
+                : com.myzone.crypto.EncryptedStreams.encryptChunk(dek, nonce, 0, plain, 0, plain.length);
+        byte[] blob = new byte[header.length + ct.length];
+        System.arraycopy(header, 0, blob, 0, header.length);
+        System.arraycopy(ct, 0, blob, header.length, ct.length);
+        java.util.Arrays.fill(plain, (byte) 0);
+
+        storage.put(properties.getMinio().getBucketFiles(), f.getStorageKey(),
+                new java.io.ByteArrayInputStream(blob), blob.length);
+
+        long oldSize = f.getSize() == null ? 0 : f.getSize();
+        String sha256 = com.myzone.crypto.KeyHierarchyService.toHex(
+                com.myzone.crypto.KeyHierarchyService.sha256().digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+        f.setNonce(java.util.Base64.getEncoder().encodeToString(nonce));
+        f.setSize((long) plain.length);
+        f.setSha256(sha256);
+        f.setUpdatedAt(LocalDateTime.now());
+        // 旧缩略图不再匹配新内容,清除
+        if (f.getThumbKey() != null) {
+            storage.deleteBatch(properties.getMinio().getBucketThumbs(), java.util.List.of(f.getThumbKey()));
+            f.setThumbKey(null);
+            f.setThumbSize(null);
+        }
+        fileMapper.updateById(f);
+        userMapper.addUsedBytes(userId, plain.length - oldSize);
+        return FileItem.from(f, null);
+    }
+
+    private static final long MAX_EDIT_BYTES = 2L * 1024 * 1024;
 
     // ---------- 回收站 ----------
 

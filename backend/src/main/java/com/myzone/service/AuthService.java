@@ -94,6 +94,21 @@ public class AuthService {
         return toUserInfo(user);
     }
 
+    /** 用户自助修改密码:校验旧密码;已登录的令牌保持有效。 */
+    public void changePassword(long userId, String oldPassword, String newPassword) {
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new ApiException(401, "用户不存在");
+        }
+        if (!passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
+            throw new ApiException("原密码错误");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setUpdatedAt(LocalDateTime.now());
+        userMapper.updateById(user);
+        log.info("用户修改密码: {} (id={})", user.getUsername(), userId);
+    }
+
     public UserInfo toUserInfo(User user) {
         return new UserInfo(user.getId(), user.getUsername(), user.getRole(),
                 user.getQuotaBytes(), user.getUsedBytes(), user.getStatus(), user.getCreatedAt());

@@ -8,6 +8,7 @@ import com.myzone.dto.FileItem;
 import com.myzone.dto.MkdirRequest;
 import com.myzone.dto.MoveRequest;
 import com.myzone.dto.RenameRequest;
+import com.myzone.dto.UpdateContentRequest;
 import com.myzone.security.SecurityUtils;
 import com.myzone.service.FileService;
 import com.myzone.service.MediaService;
@@ -66,6 +67,13 @@ public class FileController {
     @PutMapping("/{id}/name")
     public ApiResponse<FileItem> rename(@PathVariable long id, @Valid @RequestBody RenameRequest req) {
         return ApiResponse.ok(fileService.rename(SecurityUtils.currentUser().id(), id, req));
+    }
+
+    @PutMapping("/{id}/content")
+    public ApiResponse<FileItem> updateContent(@PathVariable long id,
+                                               @Valid @RequestBody UpdateContentRequest req) {
+        return ApiResponse.ok(fileService.updateTextContent(
+                SecurityUtils.currentUser().id(), id, req.content()));
     }
 
     @PutMapping("/{id}/move")

@@ -27,5 +27,7 @@ export const fileApi = {
   summary: () => http.get<unknown, StorageSummary>('/storage/summary'),
   textContent: (id: number) =>
     fetch(`/api/files/${id}/raw?token=${encodeURIComponent(getToken())}`)
-      .then((r) => r.text())
+      .then((r) => r.text()),
+  updateText: (id: number, content: string) =>
+    http.put<unknown, unknown>(`/files/${id}/content`, { content })
 }

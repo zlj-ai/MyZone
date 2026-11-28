@@ -1,6 +1,7 @@
 package com.myzone.controller;
 
 import com.myzone.common.ApiResponse;
+import com.myzone.dto.ChangePasswordRequest;
 import com.myzone.dto.LoginRequest;
 import com.myzone.dto.RegisterRequest;
 import com.myzone.dto.UserInfo;
@@ -36,5 +37,11 @@ public class AuthController {
     @GetMapping("/me")
     public ApiResponse<UserInfo> me() {
         return ApiResponse.ok(authService.me(SecurityUtils.currentUser().id()));
+    }
+
+    @PostMapping("/password")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest req) {
+        authService.changePassword(SecurityUtils.currentUser().id(), req.oldPassword(), req.newPassword());
+        return ApiResponse.ok();
     }
 }

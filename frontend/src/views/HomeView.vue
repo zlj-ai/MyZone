@@ -61,10 +61,11 @@
           <el-dropdown>
             <el-button circle>{{ auth.user?.username?.slice(0, 1)?.toUpperCase() || '?' }}</el-button>
             <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item disabled>{{ auth.user?.username }}({{ auth.user?.role }})</el-dropdown-item>
-                <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
+            <el-dropdown-menu>
+              <el-dropdown-item disabled>{{ auth.user?.username }}({{ auth.user?.role }})</el-dropdown-item>
+              <el-dropdown-item @click="pwdDlg.visible = true">修改密码</el-dropdown-item>
+              <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
+            </el-dropdown-menu>
             </template>
           </el-dropdown>
         </div>
@@ -192,9 +193,34 @@
       <iframe v-if="pdfDlg.visible" :src="pdfDlg.url" style="width: 100%; height: 74vh; border: none; border-radius: 6px" />
     </el-dialog>
 
-    <!-- 文本预览 -->
+    <!-- 文本预览 / 在线编辑 -->
     <el-dialog v-model="textDlg.visible" :title="textDlg.name" width="820px" destroy-on-close top="5vh">
-      <pre style="max-height: 70vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 13px; background: #fafafa; padding: 14px; border-radius: 6px">{{ textDlg.content }}</pre>
+      <pre v-if="!textDlg.editing" style="max-height: 70vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 13px; background: #fafafa; padding: 14px; border-radius: 6px">{{ textDlg.content }}</pre>
+      <el-input v-else v-model="textDlg.editContent" type="textarea" :rows="22" style="font-size: 13px" />
+      <template #footer>
+        <el-button v-if="!textDlg.editing" type="primary" @click="startTextEdit">编辑</el-button>
+        <el-button v-if="textDlg.editing" @click="textDlg.editing = false">取消</el-button>
+        <el-button v-if="textDlg.editing" type="primary" :loading="textDlg.saving" @click="saveTextEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改密码 -->
+    <el-dialog v-model="pwdDlg.visible" title="修改密码" width="380px">
+      <el-form label-width="80px">
+        <el-form-item label="原密码">
+          <el-input v-model="pwdDlg.old" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="pwdDlg.next" type="password" show-password placeholder="至少 6 位" />
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="pwdDlg.confirm" type="password" show-password @keyup.enter="doChangePassword" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pwdDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="pwdDlg.saving" @click="doChangePassword">保存</el-button>
+      </template>
     </el-dialog>
 
     <!-- 图片大图查看 -->
@@ -215,6 +241,7 @@ import { ElMessage, ElMessageBox, ElImageViewer } from 'element-plus'
 import { Search, FolderAdd, Upload, Loading } from '@element-plus/icons-vue'
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
+import { authApi } from '../api/auth'
 import type { FileItem, ShareItem, StorageSummary, Breadcrumb } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { useUploadStore } from '../stores/upload'
@@ -259,7 +286,8 @@ const fileInput = ref()
 const videoDlg = reactive({ visible: false, name: '', url: '' })
 const audioDlg = reactive({ visible: false, name: '', url: '' })
 const pdfDlg = reactive({ visible: false, name: '', url: '' })
-const textDlg = reactive({ visible: false, name: '', content: '' })
+const textDlg = reactive({ visible: false, name: '', content: '', fileId: 0, editing: false, editContent: '', saving: false })
+const pwdDlg = reactive({ visible: false, old: '', next: '', confirm: '', saving: false })
 const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
 
 const isFileSection = computed(() => section.value !== 'trash' && section.value !== 'shares')
@@ -384,7 +412,10 @@ function openItem(item: FileItem) {
   } else if (isText(item)) {
     fileApi.textContent(item.id).then((text) => {
       textDlg.name = item.name
-      textDlg.content = text.slice(0, 200_000)
+      textDlg.content = text
+      textDlg.fileId = item.id
+      textDlg.editing = false
+      textDlg.editContent = ''
       textDlg.visible = true
     })
   } else {
@@ -558,6 +589,53 @@ async function mkdir() {
 function logout() {
   auth.logout()
   router.push('/login')
+}
+
+// ---------- 文本在线编辑 ----------
+
+function startTextEdit() {
+  textDlg.editContent = textDlg.content
+  textDlg.editing = true
+}
+
+async function saveTextEdit() {
+  textDlg.saving = true
+  try {
+    await fileApi.updateText(textDlg.fileId, textDlg.editContent)
+    textDlg.content = textDlg.editContent
+    textDlg.editing = false
+    ElMessage.success('已保存')
+    load()
+    refreshSummary()
+  } finally {
+    textDlg.saving = false
+  }
+}
+
+// ---------- 修改密码 ----------
+
+async function doChangePassword() {
+  if (!pwdDlg.old) {
+    ElMessage.warning('请输入原密码')
+    return
+  }
+  if (pwdDlg.next.length < 6) {
+    ElMessage.warning('新密码至少 6 位')
+    return
+  }
+  if (pwdDlg.next !== pwdDlg.confirm) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  pwdDlg.saving = true
+  try {
+    await authApi.changePassword(pwdDlg.old, pwdDlg.next)
+    ElMessage.success('密码修改成功')
+    pwdDlg.visible = false
+    pwdDlg.old = pwdDlg.next = pwdDlg.confirm = ''
+  } finally {
+    pwdDlg.saving = false
+  }
 }
 </script>
 
