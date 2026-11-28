@@ -1,0 +1,602 @@
+<template>
+  <div class="home">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="brand">☁️ MyZone</div>
+      <div class="nav">
+        <div v-for="sec in fileSections" :key="sec.key" class="nav-item"
+             :class="{ active: section === sec.key }" @click="switchSection(sec.key)">
+          <span class="ni">{{ sec.icon }}</span>{{ sec.label }}
+        </div>
+        <el-divider style="margin:10px 0" />
+        <div class="nav-item" :class="{ active: section === 'trash' }" @click="switchSection('trash')">
+          <span class="ni">🗑️</span>回收站
+        </div>
+        <div class="nav-item" :class="{ active: section === 'shares' }" @click="switchSection('shares')">
+          <span class="ni">🔗</span>我的分享
+        </div>
+        <div v-if="auth.isAdmin" class="nav-item" @click="router.push('/admin')">
+          <span class="ni">⚙️</span>管理后台
+        </div>
+      </div>
+      <div class="storage" v-if="summary">
+        <div class="muted">
+          已用 {{ formatSize(summary.usedBytes) }} / {{ formatSize(summary.quotaBytes) }}
+        </div>
+        <el-progress :percentage="percent" :stroke-width="8" style="margin-top:6px" />
+      </div>
+    </aside>
+
+    <!-- 主区域 -->
+    <main class="main" @dragover.prevent="dragging = true" @dragleave="dragging = false"
+          @drop.prevent="onDrop" :class="{ 'drop-zone-active': dragging }">
+      <header class="topbar">
+        <div class="crumbs" v-if="section !== 'trash' && section !== 'shares'">
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item v-for="(c, i) in breadcrumbs" :key="i">
+              <span class="crumb" @click="navigateTo(c.id)">{{ c.name }}</span>
+            </el-breadcrumb-item>
+          </el-breadcrumb>
+        </div>
+        <div class="crumbs" v-else>
+          <b>{{ section === 'trash' ? '🗑️ 回收站' : '🔗 我的分享' }}</b>
+        </div>
+        <div class="tools">
+          <el-input v-model="keyword" placeholder="搜索文件名..." clearable style="width: 220px"
+                    :prefix-icon="Search" @keyup.enter="doSearch" @clear="doSearch" />
+          <el-select v-model="sortBy" style="width: 110px" @change="load" v-if="isFileSection">
+            <el-option label="按名称" value="name" />
+            <el-option label="按大小" value="size" />
+            <el-option label="按时间" value="createdAt" />
+          </el-select>
+          <el-radio-group v-model="viewMode" size="small" v-if="isFileSection">
+            <el-radio-button value="grid">网格</el-radio-button>
+            <el-radio-button value="list">列表</el-radio-button>
+          </el-radio-group>
+          <el-button type="primary" :icon="FolderAdd" @click="mkdir" v-if="isFileSection">新建文件夹</el-button>
+          <el-button type="success" :icon="Upload" @click="pickFiles" v-if="isFileSection">上传</el-button>
+          <el-button type="danger" plain @click="emptyTrash" v-if="section === 'trash' && items.length">
+            清空回收站
+          </el-button>
+          <el-dropdown>
+            <el-button circle>{{ auth.user?.username?.slice(0, 1)?.toUpperCase() || '?' }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item disabled>{{ auth.user?.username }}({{ auth.user?.role }})</el-dropdown-item>
+                <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </header>
+
+      <!-- 批量操作条 -->
+      <div class="batch-bar" v-if="selection.size > 0 && isFileSection">
+        已选 {{ selection.size }} 项
+        <el-button size="small" @click="batchMove">移动</el-button>
+        <el-button size="small" @click="batchZip">打包下载</el-button>
+        <el-button size="small" type="danger" @click="batchDelete">删除</el-button>
+        <el-button size="small" link @click="selection.clear()">取消选择</el-button>
+      </div>
+      <div class="batch-bar" v-else-if="section === 'trash' && selection.size > 0">
+        已选 {{ selection.size }} 项
+        <el-button size="small" @click="batchRestore">还原</el-button>
+        <el-button size="small" type="danger" @click="batchPurge">彻底删除</el-button>
+        <el-button size="small" link @click="selection.clear()">取消选择</el-button>
+      </div>
+
+      <!-- 加载中 -->
+      <div v-if="loading" style="padding: 60px; text-align: center">
+        <el-icon class="is-loading" :size="30"><Loading /></el-icon>
+      </div>
+
+      <!-- 空状态 -->
+      <el-empty v-else-if="items.length === 0" :description="emptyText" />
+
+      <!-- 网格视图 -->
+      <div v-else-if="viewMode === 'grid' && isFileSection" class="file-grid">
+        <div v-for="item in items" :key="item.id" class="file-card"
+             :class="{ selected: selection.has(item.id) }" @click="openItem(item)">
+          <el-checkbox class="check" :model-value="selection.has(item.id)" @click.stop
+                       @change="toggleSelect(item.id)" />
+          <el-dropdown class="more" trigger="click">
+            <el-button circle size="small" @click.stop>⋯</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="!item.isFolder" @click="downloadOne(item)">下载</el-dropdown-item>
+                <el-dropdown-item v-if="!item.isFolder" @click="openShare(item)">分享</el-dropdown-item>
+                <el-dropdown-item @click="renameItem(item)">重命名</el-dropdown-item>
+                <el-dropdown-item @click="moveOne(item)">移动</el-dropdown-item>
+                <el-dropdown-item @click="deleteOne(item)" divided>删除</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <div class="thumb">
+            <img v-if="item.hasThumb && thumbOk[item.id] !== false" :src="fileApi.thumbUrl(item.id)"
+                 @error="thumbOk[item.id] = false" loading="lazy" />
+            <span v-else>{{ categoryIcon(item) }}</span>
+          </div>
+          <div class="name" :title="item.name">{{ item.name }}</div>
+          <div class="meta">{{ item.isFolder ? '文件夹' : formatSize(item.size) }}</div>
+        </div>
+      </div>
+
+      <!-- 列表视图 / 回收站列表 -->
+      <div v-else class="page-card" style="padding: 0">
+        <table class="file-table">
+          <thead>
+            <tr>
+              <th style="width: 40px"></th>
+              <th>名称</th>
+              <th style="width: 220px" v-if="section === 'trash' || keyword">位置</th>
+              <th style="width: 110px">大小</th>
+              <th style="width: 170px">{{ section === 'trash' ? '删除时间' : '修改时间' }}</th>
+              <th style="width: 200px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.id">
+              <td>
+                <el-checkbox :model-value="selection.has(item.id)" @change="toggleSelect(item.id)" />
+              </td>
+              <td>
+                <div class="fname" @click="openItem(item)">
+                  <span class="icon">{{ categoryIcon(item) }}</span>
+                  <span>{{ item.name }}</span>
+                </div>
+              </td>
+              <td class="muted" v-if="section === 'trash' || keyword">{{ item.path || '/' }}</td>
+              <td class="muted">{{ item.isFolder ? '-' : formatSize(item.size) }}</td>
+              <td class="muted">{{ formatDate(item.updatedAt) }}</td>
+              <td>
+                <template v-if="section === 'trash'">
+                  <el-button link type="primary" @click="restoreOne(item)">还原</el-button>
+                  <el-button link type="danger" @click="purgeOne(item)">彻底删除</el-button>
+                </template>
+                <template v-else-if="section === 'shares'">
+                  <el-button link type="primary" @click="copyShare(item as any)">复制链接</el-button>
+                  <el-button link type="danger" @click="cancelShare(item as any)">取消分享</el-button>
+                </template>
+                <template v-else>
+                  <el-button v-if="!item.isFolder" link type="primary" @click="downloadOne(item)">下载</el-button>
+                  <el-button v-if="!item.isFolder" link type="primary" @click="openShare(item)">分享</el-button>
+                  <el-button link @click="renameItem(item)">改名</el-button>
+                  <el-button link @click="moveOne(item)">移动</el-button>
+                  <el-button link type="danger" @click="deleteOne(item)">删除</el-button>
+                </template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 分页 -->
+      <div style="display:flex; justify-content:center; margin-top: 16px" v-if="total > size">
+        <el-pagination background layout="prev, pager, next" :total="total" :page-size="size"
+                       :current-page="page" @current-change="(p: number) => { page = p; load() }" />
+      </div>
+    </main>
+
+    <!-- 视频预览 -->
+    <el-dialog v-model="videoDlg.visible" :title="videoDlg.name" width="860px" destroy-on-close top="6vh">
+      <video v-if="videoDlg.visible" :src="videoDlg.url" controls autoplay style="width: 100%; max-height: 70vh; border-radius: 6px; background: #000" />
+    </el-dialog>
+
+    <!-- 音频预览 -->
+    <el-dialog v-model="audioDlg.visible" :title="audioDlg.name" width="460px" destroy-on-close>
+      <audio v-if="audioDlg.visible" :src="audioDlg.url" controls autoplay style="width: 100%" />
+    </el-dialog>
+
+    <!-- PDF 预览 -->
+    <el-dialog v-model="pdfDlg.visible" :title="pdfDlg.name" width="900px" destroy-on-close top="4vh">
+      <iframe v-if="pdfDlg.visible" :src="pdfDlg.url" style="width: 100%; height: 74vh; border: none; border-radius: 6px" />
+    </el-dialog>
+
+    <!-- 文本预览 -->
+    <el-dialog v-model="textDlg.visible" :title="textDlg.name" width="820px" destroy-on-close top="5vh">
+      <pre style="max-height: 70vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 13px; background: #fafafa; padding: 14px; border-radius: 6px">{{ textDlg.content }}</pre>
+    </el-dialog>
+
+    <!-- 图片大图查看 -->
+    <el-image-viewer v-if="viewer.visible" :url-list="viewer.urls" :initial-index="viewer.index"
+                     @close="viewer.visible = false" />
+
+    <MoveDialog ref="moveDialog" />
+    <ShareDialog ref="shareDialog" />
+    <UploadManager />
+    <input type="file" multiple ref="fileInput" style="display: none" @change="onPicked" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox, ElImageViewer } from 'element-plus'
+import { Search, FolderAdd, Upload, Loading } from '@element-plus/icons-vue'
+import { fileApi } from '../api/file'
+import { shareApi } from '../api/share'
+import type { FileItem, ShareItem, StorageSummary, Breadcrumb } from '../types'
+import { useAuthStore } from '../stores/auth'
+import { useUploadStore } from '../stores/upload'
+import { formatSize, formatDate, categoryIcon, isImage, isVideo, isAudio, isPdf, isText } from '../utils/format'
+import MoveDialog from '../components/MoveDialog.vue'
+import ShareDialog from '../components/ShareDialog.vue'
+import UploadManager from '../components/UploadManager.vue'
+
+const router = useRouter()
+const auth = useAuthStore()
+const upload = useUploadStore()
+
+type Section = 'all' | 'image' | 'video' | 'audio' | 'document' | 'trash' | 'shares'
+const fileSections = [
+  { key: 'all', label: '全部文件', icon: '🏠' },
+  { key: 'image', label: '图片', icon: '🖼️' },
+  { key: 'video', label: '视频', icon: '🎬' },
+  { key: 'audio', label: '音频', icon: '🎵' },
+  { key: 'document', label: '文档', icon: '📄' }
+] as const
+
+const section = ref<Section>('all')
+const parentId = ref<number | null>(null)
+const breadcrumbs = ref<Breadcrumb[]>([{ id: null, name: '全部文件' }])
+const items = ref<any[]>([])
+const total = ref(0)
+const page = ref(1)
+const size = 50
+const keyword = ref('')
+const searchMode = ref(false)
+const viewMode = ref<'grid' | 'list'>('grid')
+const sortBy = ref('name')
+const loading = ref(false)
+const selection = reactive(new Set<number>())
+const thumbOk = reactive<Record<number, boolean>>({})
+const summary = ref<StorageSummary | null>(null)
+const dragging = ref(false)
+const moveDialog = ref()
+const shareDialog = ref()
+const fileInput = ref()
+
+const videoDlg = reactive({ visible: false, name: '', url: '' })
+const audioDlg = reactive({ visible: false, name: '', url: '' })
+const pdfDlg = reactive({ visible: false, name: '', url: '' })
+const textDlg = reactive({ visible: false, name: '', content: '' })
+const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
+
+const isFileSection = computed(() => section.value !== 'trash' && section.value !== 'shares')
+const percent = computed(() => {
+  if (!summary.value || !summary.value.quotaBytes) return 0
+  return Math.min(100, Math.round((summary.value.usedBytes / summary.value.quotaBytes) * 100))
+})
+const emptyText = computed(() => {
+  if (section.value === 'trash') return '回收站是空的'
+  if (section.value === 'shares') return '还没有创建分享'
+  if (searchMode.value) return `没有找到「${keyword.value}」相关文件`
+  return '这里空空如也,上传一些文件吧'
+})
+
+onMounted(async () => {
+  await refreshSummary()
+  await load()
+  upload.onCompleted(() => {
+    refreshSummary()
+    load()
+  })
+})
+
+async function refreshSummary() {
+  try {
+    summary.value = await fileApi.summary()
+  } catch { /* ignore */ }
+}
+
+async function switchSection(sec: Section) {
+  section.value = sec
+  parentId.value = null
+  searchMode.value = false
+  keyword.value = ''
+  page.value = 1
+  selection.clear()
+  breadcrumbs.value = [{ id: null, name: '全部文件' }]
+  if (sec === 'all') {
+    viewMode.value = 'grid'
+  }
+  await load()
+}
+
+async function load() {
+  loading.value = true
+  selection.clear()
+  try {
+    if (section.value === 'trash') {
+      const r = await fileApi.trashList(page.value, size)
+      items.value = r.records
+      total.value = r.total
+    } else if (section.value === 'shares') {
+      const r = await shareApi.list(page.value, size)
+      items.value = r.records as any
+      total.value = r.total
+    } else {
+      const r = await fileApi.list({
+        parentId: searchMode.value ? undefined : parentId.value,
+        category: section.value === 'all' ? undefined : section.value.toUpperCase(),
+        keyword: searchMode.value ? keyword.value : undefined,
+        page: page.value, size,
+        sortBy: sortBy.value, sortOrder: 'asc'
+      })
+      items.value = r.records
+      total.value = r.total
+      if (!searchMode.value && parentId.value !== null) {
+        breadcrumbs.value = await fileApi.breadcrumbs(parentId.value)
+      } else if (!searchMode.value) {
+        breadcrumbs.value = [{ id: null, name: '全部文件' }]
+      }
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+function doSearch() {
+  if (keyword.value.trim()) {
+    searchMode.value = true
+    section.value = 'all'
+    page.value = 1
+  } else {
+    searchMode.value = false
+    page.value = 1
+  }
+  load()
+}
+
+async function navigateTo(id: number | null) {
+  searchMode.value = false
+  keyword.value = ''
+  parentId.value = id
+  page.value = 1
+  await load()
+}
+
+function openItem(item: FileItem) {
+  if (item.isFolder) {
+    if (section.value !== 'all') {
+      switchSection('all')
+    }
+    navigateTo(item.id)
+    return
+  }
+  if (isImage(item)) {
+    const imageItems = items.value.filter((i) => isImage(i))
+    viewer.urls = imageItems.map((i) => fileApi.rawUrl(i.id))
+    viewer.index = Math.max(0, imageItems.findIndex((i) => i.id === item.id))
+    viewer.visible = true
+  } else if (isVideo(item)) {
+    videoDlg.name = item.name
+    videoDlg.url = fileApi.rawUrl(item.id)
+    videoDlg.visible = true
+  } else if (isAudio(item)) {
+    audioDlg.name = item.name
+    audioDlg.url = fileApi.rawUrl(item.id)
+    audioDlg.visible = true
+  } else if (isPdf(item)) {
+    pdfDlg.name = item.name
+    pdfDlg.url = fileApi.rawUrl(item.id)
+    pdfDlg.visible = true
+  } else if (isText(item)) {
+    fileApi.textContent(item.id).then((text) => {
+      textDlg.name = item.name
+      textDlg.content = text.slice(0, 200_000)
+      textDlg.visible = true
+    })
+  } else {
+    ElMessageBox.confirm(`「${item.name}」暂不支持在线预览,是否下载?`, '提示', { type: 'info' })
+      .then(() => downloadOne(item))
+      .catch(() => {})
+  }
+}
+
+// ---------- 选择与批量 ----------
+
+function toggleSelect(id: number) {
+  if (selection.has(id)) {
+    selection.delete(id)
+  } else {
+    selection.add(id)
+  }
+}
+
+const selectedIds = () => Array.from(selection)
+
+async function batchMove() {
+  const target = await moveDialog.value.open()
+  await fileApi.move(selectedIds(), target)
+  ElMessage.success('移动成功')
+  load()
+}
+
+function batchZip() {
+  window.open(fileApi.zipUrl(selectedIds()), '_blank')
+}
+
+async function batchDelete() {
+  await ElMessageBox.confirm(`确定把选中的 ${selection.size} 项移入回收站?`, '删除确认', { type: 'warning' })
+  await fileApi.trash(selectedIds())
+  ElMessage.success('已移入回收站')
+  load()
+  refreshSummary()
+}
+
+async function batchRestore() {
+  for (const id of selectedIds()) {
+    await fileApi.restore(id)
+  }
+  ElMessage.success('已还原')
+  load()
+}
+
+async function batchPurge() {
+  await ElMessageBox.confirm(`彻底删除选中的 ${selection.size} 项?此操作不可恢复!`, '危险操作', { type: 'error' })
+  for (const id of selectedIds()) {
+    await fileApi.purge(id)
+  }
+  ElMessage.success('已彻底删除')
+  load()
+  refreshSummary()
+}
+
+// ---------- 单项操作 ----------
+
+function downloadOne(item: FileItem) {
+  window.open(fileApi.downloadUrl(item.id), '_blank')
+}
+
+async function renameItem(item: FileItem) {
+  const { value } = await ElMessageBox.prompt('新的名称', '重命名', {
+    inputValue: item.name,
+    inputPattern: /^.{1,255}$/,
+    inputErrorMessage: '名称不能为空'
+  })
+  await fileApi.rename(item.id, value.trim())
+  ElMessage.success('已重命名')
+  load()
+}
+
+async function moveOne(item: FileItem) {
+  const target = await moveDialog.value.open()
+  await fileApi.move([item.id], target)
+  ElMessage.success('移动成功')
+  load()
+}
+
+async function deleteOne(item: FileItem) {
+  await ElMessageBox.confirm(`确定把「${item.name}」移入回收站?`, '删除确认', { type: 'warning' })
+  await fileApi.trash([item.id])
+  ElMessage.success('已移入回收站')
+  load()
+  refreshSummary()
+}
+
+function openShare(item: FileItem) {
+  shareDialog.value.open(item.id, item.name)
+}
+
+async function copyShare(share: ShareItem) {
+  const link = `${location.origin}/s/${share.token}`
+  try {
+    await navigator.clipboard.writeText(link)
+    ElMessage.success('链接已复制')
+  } catch {
+    ElMessage.warning('复制失败')
+  }
+}
+
+async function cancelShare(share: ShareItem) {
+  await ElMessageBox.confirm('取消后该链接立即失效,确定?', '取消分享', { type: 'warning' })
+  await shareApi.cancel(share.id)
+  ElMessage.success('已取消')
+  load()
+}
+
+// ---------- 回收站 ----------
+
+async function restoreOne(item: FileItem) {
+  await fileApi.restore(item.id)
+  ElMessage.success('已还原')
+  load()
+}
+
+async function purgeOne(item: FileItem) {
+  await ElMessageBox.confirm(`彻底删除「${item.name}」?此操作不可恢复!`, '危险操作', { type: 'error' })
+  await fileApi.purge(item.id)
+  ElMessage.success('已彻底删除')
+  load()
+  refreshSummary()
+}
+
+async function emptyTrash() {
+  await ElMessageBox.confirm('清空回收站将彻底删除其中全部文件,不可恢复!', '危险操作', { type: 'error' })
+  const r: any = await fileApi.emptyTrash()
+  ElMessage.success(`已清空,释放 ${formatSize(r?.freedBytes || 0)}`)
+  load()
+  refreshSummary()
+}
+
+// ---------- 上传 ----------
+
+function pickFiles() {
+  fileInput.value?.click()
+}
+
+function onPicked(e: Event) {
+  const files = (e.target as HTMLInputElement).files
+  if (files && files.length) {
+    upload.addFiles(Array.from(files), parentId.value)
+  }
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+function onDrop(e: DragEvent) {
+  dragging.value = false
+  if (!isFileSection.value) return
+  const files = e.dataTransfer?.files
+  if (files && files.length) {
+    upload.addFiles(Array.from(files), parentId.value)
+  }
+}
+
+// ---------- 其他 ----------
+
+async function mkdir() {
+  const { value } = await ElMessageBox.prompt('文件夹名称', '新建文件夹', {
+    inputPattern: /^.{1,255}$/,
+    inputErrorMessage: '名称不能为空'
+  })
+  await fileApi.mkdir(parentId.value, value.trim())
+  ElMessage.success('已创建')
+  load()
+}
+
+function logout() {
+  auth.logout()
+  router.push('/login')
+}
+</script>
+
+<style scoped>
+.home { display: flex; height: 100vh; }
+.sidebar {
+  width: 200px; background: #fff; border-right: 1px solid #ebeef5;
+  display: flex; flex-direction: column; padding: 16px 12px; flex-shrink: 0;
+}
+.brand { font-size: 20px; font-weight: 700; padding: 4px 8px 16px; }
+.nav { flex: 1; }
+.nav-item {
+  padding: 10px 12px; border-radius: 8px; cursor: pointer; font-size: 14px;
+  margin-bottom: 2px; transition: background 0.15s;
+}
+.nav-item:hover { background: #f5f7fa; }
+.nav-item.active { background: #ecf5ff; color: #409eff; font-weight: 600; }
+.ni { margin-right: 8px; }
+.storage { padding: 10px 8px 0; border-top: 1px solid #f0f2f5; }
+
+.main { flex: 1; overflow-y: auto; padding: 16px 22px; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin-bottom: 14px; flex-wrap: wrap;
+}
+.tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.crumb { cursor: pointer; }
+.crumb:hover { color: #409eff; }
+.batch-bar {
+  background: #ecf5ff; border: 1px solid #d9ecff; border-radius: 8px;
+  padding: 8px 14px; margin-bottom: 12px; font-size: 13px;
+  display: flex; align-items: center; gap: 8px;
+}
+.file-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.file-table th, .file-table td {
+  text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0f2f5;
+}
+.file-table th { color: #909399; font-weight: 500; background: #fafafa; }
+.file-table tr:hover td { background: #f5f7fa; }
+.fname .icon { margin-right: 2px; }
+.fname:hover { color: #409eff; }
+</style>

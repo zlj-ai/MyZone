@@ -1,0 +1,49 @@
+import { http } from './http'
+import type { PageResult, ShareItem } from '../types'
+
+export interface ShareAccessInfo {
+  name: string
+  isFolder: boolean
+  size: number
+  category: string
+  needCode: boolean
+}
+
+export interface ShareAccessData extends ShareAccessInfo {
+  st: string
+  items: Array<{
+    id: number
+    name: string
+    isFolder: boolean
+    size: number
+    category: string
+    hasThumb: boolean
+    mime: string | null
+  }>
+}
+
+export const shareApi = {
+  list: (page: number, size: number) =>
+    http.get<unknown, PageResult<ShareItem>>('/shares/list', { params: { page, size } }),
+  create: (fileId: number, extractCode: string, expireDays: number) =>
+    http.post<unknown, { id: number; token: string; extractCode: string }>('/shares/create', {
+      fileId, extractCode: extractCode || null, expireDays
+    }),
+  cancel: (id: number) => http.delete(`/shares/${id}`),
+
+  // 公开访问
+  info: (token: string) =>
+    http.get<unknown, ShareAccessInfo>(`/public/share/${token}`),
+  verify: (token: string, code: string) =>
+    http.post<unknown, ShareAccessData>(`/public/share/${token}/verify`, { code: code || null }),
+  children: (token: string, st: string, id: number | null) =>
+    http.get<unknown, ShareAccessData['items']>(`/public/share/${token}/list`, {
+      params: { st, id: id ?? undefined }
+    }),
+  rawUrl: (token: string, st: string, id: number) =>
+    `/api/public/share/${token}/raw?st=${encodeURIComponent(st)}&id=${id}`,
+  downloadUrl: (token: string, st: string, id: number) =>
+    `/api/public/share/${token}/download?st=${encodeURIComponent(st)}&id=${id}`,
+  thumbUrl: (token: string, st: string, id: number) =>
+    `/api/public/share/${token}/thumb?st=${encodeURIComponent(st)}&id=${id}`
+}

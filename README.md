@@ -1,0 +1,106 @@
+# MyZone 私人云盘
+
+一个自托管的私人加密云盘:安全的存储视频、图片、文件等资料,并在浏览器中查看和管理。
+适合部署在家里的电脑 / 服务器 / NAS 上,给家人朋友一起使用。
+
+## 功能特性
+
+- **多用户体系**:邀请码注册、登录鉴权(JWT)、独立空间、存储配额、管理员后台
+- **文件管理**:文件夹树形浏览(网格/列表双视图)、上传(8MiB 分片、断点续传、暂停/继续)、下载、重命名、移动、批量打包 zip 下载、按名称搜索、按类型浏览(图片/视频/音频/文档)
+- **在线预览**:图片画廊、视频播放(支持拖动进度条)、音频、PDF、文本
+- **回收站**:删除先进回收站,可还原或彻底删除
+- **分享链接**:可设提取码与有效期,对方无需账号即可查看/下载,可随时取消
+- **加密存储**:文件先经 AES-256-GCM 加密再写入对象存储,磁盘/MinIO 中没有任何明文
+
+## 加密设计
+
+- **两层密钥体系**:根密钥(KEK)→ 包裹每个用户独立的数据密钥(DEK)→ 文件用 DEK 加密。
+  用户密码不参与加密链路;删除用户即销毁其密钥,该用户文件永久不可读。
+- **分块认证加密**:明文按 1MiB 分块,AES-256-GCM 独立加密,块序号与文件头参与认证(AAD),
+  篡改任何一个比特都会导致解密失败;密文体积仅增加约 0.0015%。
+- 分块设计支持:**边加密边上传**(服务端不落明文临时文件)与 **视频 Range 随机解密**(拖动秒切)。
+
+## 一键部署(Docker)
+
+前置要求:安装 Docker Desktop(或任意 Docker 引擎)。
+
+### 步骤
+
+1. 双击运行 `start.bat`(或手动执行下面第 2~3 步):
+2. 复制 `.env.example` 为 `.env`,**修改所有密码与密钥**;
+3. 构建并启动:
+
+```bash
+docker compose up -d --build
+```
+
+4. 浏览器访问 `http://localhost`(端口由 `.env` 的 `MYZONE_PORT` 控制,默认 80)。
+5. 默认管理员:`admin / admin123`,**请立即修改密码**;在「管理后台 → 邀请码」生成邀请码发给家人朋友注册。
+
+> 首次构建需要下载依赖,大约 5~10 分钟,之后利用 Docker 缓存很快。
+
+### 服务组成
+
+| 服务 | 说明 | 端口 |
+|---|---|---|
+| frontend(nginx) | 托管前端页面,反向代理 API | 对外暴露 `MYZONE_PORT` |
+| backend(Spring Boot) | 全部业务逻辑 | 仅内部网络 |
+| mysql | 元数据(用户/文件索引/分享) | 仅内部网络 |
+| minio | 文件密文对象存储 | 仅内部网络 |
+
+数据持久化在三个 Docker 卷:`mysql-data`、`minio-data`、`app-data`(存放根密钥文件)。
+
+### ⚠️ 备份与安全须知(重要)
+
+- 需要备份的只有两样:**`.env` 文件** 和 **三个 Docker 数据卷**;
+- 根密钥决定一切:若未在 `.env` 配置 `MYZONE_MASTER_KEY`,系统会在首次启动自动生成并保存到 `app-data` 卷。
+  **请务必把它导出并妥善保管**(`docker exec myzone-backend cat /data/keys/master.key`),
+  丢失根密钥 = 所有文件永久无法解密;
+- 若要公网访问,建议在前面加一层 HTTPS 反向代理(如 Nginx/Caddy),避免明文 HTTP 传输登录凭据;
+- 定期 `docker compose down` 后备份卷数据,或给 MySQL/MinIO 目录做快照。
+
+## 常用运维命令
+
+```bash
+docker compose ps                 # 查看服务状态
+docker compose logs -f backend    # 看后端日志
+docker compose restart backend    # 重启后端
+docker compose down               # 停止(数据卷保留)
+docker compose up -d --build      # 修改代码后重新构建启动
+```
+
+## 本地开发
+
+```bash
+# 1. 启动基础设施(只含 MySQL + MinIO)
+cp .env.example .env
+docker compose -f docker-compose.dev.yml up -d
+
+# 2. 启动后端(需本机 JDK 17 + Maven)
+cd backend
+MYSQL_HOST=localhost MYSQL_USER=myzone MYSQL_PASSWORD=<你的密码> mvn spring-boot:run
+
+# 3. 启动前端(需本机 Node 18+)
+cd frontend
+npm install
+npm run dev    # http://localhost:5173,已配置代理到 8080
+```
+
+单元测试:`cd backend && mvn test`(覆盖加密核心:密钥分层、整文件往返、Range 随机读、篡改检测)。
+
+## 可选:视频缩略图(ffmpeg)
+
+默认未安装 ffmpeg 时,视频文件显示图标、其他功能不受影响。
+Docker 环境如需视频缩略图,可自行扩展 backend 镜像安装 ffmpeg(`apt-get install -y ffmpeg`),
+并把 `.env` 中 `MYZONE_FFMPEG_PATH` 指向可执行文件。
+
+## 技术栈
+
+- 后端:Java 17 + Spring Boot 3 + MyBatis-Plus + MySQL 8 + MinIO(S3 兼容)+ JJWT + Thumbnailator
+- 前端:Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router
+- 部署:Docker Compose(nginx / Spring Boot / MySQL / MinIO 四服务)
+
+## 已知边界(后续迭代方向)
+
+- 上传会话在浏览器刷新后需要重新选择文件续传(分片进度服务端仍保留)
+- 秒传去重、在线文档编辑、非浏览器友好格式(mkv 等)的视频转码尚未实现(接口已预留)

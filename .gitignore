@@ -1,0 +1,33 @@
+# ================= MyZone .gitignore =================
+
+# 密钥与环境配置(绝不入库:含 MySQL/MinIO 密码、JWT 密钥、根加密密钥)
+.env
+*.env.local
+
+# 前端产物与依赖
+frontend/node_modules/
+frontend/dist/
+
+# 后端构建产物
+backend/target/
+backend/test-artifacts/
+
+# 运行时数据(本地开发模式会生成,含根密钥文件 master.key)
+data/
+backend/data/
+
+# 日志与 IDE / 系统
+*.log
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# AI 会话记录与开发流程类文档(不进远程仓库)
+.zcode/
+.claude/
+.cursor/
+.aider*
+*.plan.md
+AI_问答记录*
+开发流程*

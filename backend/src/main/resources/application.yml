@@ -1,0 +1,67 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: myzone
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:myzone}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+  servlet:
+    multipart:
+      max-file-size: 16MB
+      max-request-size: 16MB
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+logging:
+  level:
+    com.myzone: info
+
+myzone:
+  jwt:
+    # 生产环境务必通过 MYZONE_JWT_SECRET 环境变量配置足够长的随机字符串
+    secret: ${MYZONE_JWT_SECRET:dev-only-secret-please-override-with-long-random-string-2024}
+    expire-days: 7
+    share-token-hours: 4
+  data-dir: ${MYZONE_DATA_DIR:./data}
+  upload:
+    chunk-size: 8388608        # 8 MiB,必须是加密块(1MiB)的整数倍
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket-files: ${MINIO_BUCKET_FILES:myzone-files}
+    bucket-parts: ${MINIO_BUCKET_PARTS:myzone-parts}
+    bucket-thumbs: ${MINIO_BUCKET_THUMBS:myzone-thumbs}
+  thumbnail:
+    width: 320
+    height: 320
+    max-source-size-mb: 100
+  ffmpeg-path: ${MYZONE_FFMPEG_PATH:ffmpeg}
+  init-admin:
+    username: admin
+    password: admin123

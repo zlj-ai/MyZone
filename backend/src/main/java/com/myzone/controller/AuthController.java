@@ -1,0 +1,40 @@
+package com.myzone.controller;
+
+import com.myzone.common.ApiResponse;
+import com.myzone.dto.LoginRequest;
+import com.myzone.dto.RegisterRequest;
+import com.myzone.dto.UserInfo;
+import com.myzone.security.SecurityUtils;
+import com.myzone.service.AuthService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/auth")
+@RequiredArgsConstructor
+public class AuthController {
+
+    private final AuthService authService;
+
+    @PostMapping("/register")
+    public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterRequest req) {
+        return ApiResponse.ok(authService.register(req));
+    }
+
+    @PostMapping("/login")
+    public ApiResponse<Map<String, Object>> login(@Valid @RequestBody LoginRequest req) {
+        return ApiResponse.ok(authService.login(req));
+    }
+
+    @GetMapping("/me")
+    public ApiResponse<UserInfo> me() {
+        return ApiResponse.ok(authService.me(SecurityUtils.currentUser().id()));
+    }
+}
