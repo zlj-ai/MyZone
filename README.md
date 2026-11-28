@@ -26,8 +26,10 @@
 
 ### 步骤
 
-1. 双击运行 `start.bat`(或手动执行下面第 2~3 步):
-2. 复制 `.env.example` 为 `.env`,**修改所有密码与密钥**;
+1. 双击运行 `start.bat`(或手动执行下面第 2~3 步);
+2. 生成配置(二选一):
+   - **自动**:Git Bash 中运行 `bash scripts/gen-env.sh`,一键生成全部随机密钥;
+   - **手动**:复制 `.env.example` 为 `.env`,按文件内注释逐项替换 `change-me` 值;
 3. 构建并启动:
 
 ```bash
@@ -49,6 +51,29 @@ docker compose up -d --build
 | minio | 文件密文对象存储 | 仅内部网络 |
 
 数据持久化在三个 Docker 卷:`mysql-data`、`minio-data`、`app-data`(存放根密钥文件)。
+
+### 配置模板与环境变量说明
+
+所有配置集中在 `.env`(由模板 `.env.example` 生成,**永不提交仓库**)。变量一览:
+
+| 变量 | 用途 | 要求 |
+|---|---|---|
+| `MYSQL_ROOT_PASSWORD` | MySQL root 密码 | ≥16 位随机字符串 |
+| `MYSQL_PASSWORD` | MySQL 业务账号 `myzone` 密码 | ≥16 位随机字符串 |
+| `MINIO_ACCESS_KEY` | MinIO 访问账号 | 随机,勿用默认 minioadmin |
+| `MINIO_SECRET_KEY` | MinIO 访问密钥 | ≥24 位随机字符串 |
+| `MYZONE_JWT_SECRET` | 登录令牌签名密钥 | **≥32 字符**随机字符串 |
+| `MYZONE_MASTER_KEY` | 根加密密钥(KEK) | **32 字节的 base64**;留空则首次启动自动生成 |
+| `MYZONE_PORT` | Web 对外端口 | 默认 80 |
+| `MYZONE_FFMPEG_PATH` | ffmpeg 路径(可选) | 未安装则视频缩略图自动降级 |
+
+密钥生成命令(或直接用 `scripts/gen-env.sh` 一键完成):
+
+```bash
+openssl rand -base64 18   # MySQL / MinIO 密码
+openssl rand -hex 32      # JWT 签名密钥
+openssl rand -base64 32   # 根加密密钥(MYZONE_MASTER_KEY)
+```
 
 ### ⚠️ 备份与安全须知(重要)
 
