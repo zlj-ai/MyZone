@@ -77,7 +77,10 @@
         <div class="page-card" style="flex: 1">
           <div class="card-head">
             <b>邀请码</b>
-            <el-button type="primary" size="small" @click="genInvites">生成 5 个</el-button>
+            <div style="display: flex; align-items: center; gap: 8px">
+              <el-input-number v-model="inviteCount" :min="1" :max="20" size="small" style="width: 100px" />
+              <el-button type="primary" size="small" :loading="genLoading" @click="genInvites">生成</el-button>
+            </div>
           </div>
           <el-table :data="invites" size="small" max-height="420">
             <el-table-column prop="code" label="邀请码" min-width="110" />
@@ -178,10 +181,25 @@ async function delUser(row: UserInfo) {
   loadUsers()
 }
 
+const inviteCount = ref(5)
+const genLoading = ref(false)
+
 async function genInvites() {
-  const codes = await adminApi.generateInvites(5)
-  await ElMessageBox.alert(codes.join('\n'), '新邀请码(可用 5 个)', { customStyle: { whiteSpace: 'pre-wrap' } })
-  loadInvites()
+  genLoading.value = true
+  try {
+    const codes = await adminApi.generateInvites(inviteCount.value)
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'))
+      ElMessage.success(`已生成 ${codes.length} 个邀请码并复制到剪贴板`)
+    } catch {
+      ElMessage.success(`已生成 ${codes.length} 个邀请码`)
+    }
+    await ElMessageBox.alert(codes.join('\n'), `新邀请码(可用 ${codes.length} 个,已复制)`,
+      { customStyle: { whiteSpace: 'pre-wrap' } })
+    loadInvites()
+  } finally {
+    genLoading.value = false
+  }
 }
 
 async function delInvite(row: InviteCode) {
