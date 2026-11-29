@@ -67,6 +67,7 @@
             <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item disabled>{{ auth.user?.username }}({{ auth.user?.role }})</el-dropdown-item>
+              <el-dropdown-item @click="openInvites">我的邀请码</el-dropdown-item>
               <el-dropdown-item @click="pwdDlg.visible = true">修改密码</el-dropdown-item>
               <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
             </el-dropdown-menu>
@@ -239,6 +240,31 @@
       </el-descriptions>
     </el-dialog>
 
+    <!-- 我的邀请码 -->
+    <el-dialog v-model="inviteDlg.visible" title="我的邀请码" width="460px">
+      <el-alert :type="auth.isAdmin ? 'info' : 'warning'" :closable="false"
+                :title="auth.isAdmin ? '管理员账号,生成数量不限' : `普通用户最多生成 5 个邀请码,已生成 ${inviteDlg.generated} 个`" />
+      <div style="display: flex; align-items: center; gap: 10px; margin-top: 14px">
+        <el-input-number v-model="inviteDlg.count" :min="1" :max="genMax" size="small" style="width: 110px" />
+        <el-button type="primary" :loading="inviteDlg.saving" @click="generateInvite">生成</el-button>
+        <span class="muted">每个邀请码可注册一个新账号</span>
+      </div>
+      <el-table :data="inviteDlg.items" size="small" max-height="260" style="margin-top: 12px" empty-text="还没有生成过邀请码">
+        <el-table-column prop="code" label="邀请码" min-width="110" />
+        <el-table-column label="状态" width="80">
+          <template #default="{ row }">
+            <el-tag :type="row.usedBy ? 'info' : 'success'" size="small">{{ row.usedBy ? '已用' : '可用' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="" width="70">
+          <template #default="{ row }">
+            <el-button v-if="!row.usedBy" link type="primary" size="small"
+                       @click="copyText(row.code, '邀请码已复制')">复制</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
     <!-- 修改密码 -->
     <el-dialog v-model="pwdDlg.visible" title="修改密码" width="380px">
       <el-form label-width="80px">
@@ -277,6 +303,8 @@ import { Search, FolderAdd, Upload, CaretTop, CaretBottom } from '@element-plus/
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
 import { authApi } from '../api/auth'
+import { inviteApi } from '../api/invite'
+import type { MyInvite } from '../api/invite'
 import type { FileItem, ShareItem, StorageSummary, Breadcrumb } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { useUploadStore } from '../stores/upload'
@@ -325,6 +353,8 @@ const pdfDlg = reactive({ visible: false, name: '', url: '' })
 const textDlg = reactive({ visible: false, name: '', content: '', fileId: 0, editing: false, editContent: '', saving: false })
 const pwdDlg = reactive({ visible: false, old: '', next: '', confirm: '', saving: false })
 const detailDlg = reactive({ visible: false, item: null as FileItem | null })
+const inviteDlg = reactive({ visible: false, count: 1, generated: 0, items: [] as MyInvite[], saving: false })
+const genMax = computed(() => (auth.isAdmin ? 20 : Math.max(1, 5 - inviteDlg.generated)))
 const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
 
 const isFileSection = computed(() => section.value !== 'trash' && section.value !== 'shares')
@@ -648,6 +678,41 @@ async function mkdir() {
   await fileApi.mkdir(parentId.value, value.trim())
   ElMessage.success('已创建')
   load()
+}
+
+// ---------- 我的邀请码 ----------
+
+async function openInvites() {
+  inviteDlg.visible = true
+  inviteDlg.count = 1
+  inviteDlg.items = await inviteApi.my()
+  inviteDlg.generated = inviteDlg.items.length
+}
+
+async function generateInvite() {
+  inviteDlg.saving = true
+  try {
+    const codes = await inviteApi.generate(inviteDlg.count)
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'))
+      ElMessage.success(`已生成 ${codes.length} 个邀请码并复制`)
+    } catch {
+      ElMessage.success(`已生成 ${codes.length} 个邀请码`)
+    }
+    inviteDlg.items = await inviteApi.my()
+    inviteDlg.generated = inviteDlg.items.length
+  } finally {
+    inviteDlg.saving = false
+  }
+}
+
+async function copyText(text: string, msg: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success(msg)
+  } catch {
+    ElMessage.warning('复制失败,请手动选择复制')
+  }
 }
 
 function logout() {
