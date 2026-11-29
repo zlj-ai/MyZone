@@ -37,6 +37,18 @@ public class DataInitializer implements CommandLineRunner {
     private void migrateSchema() {
         addColumnIfMissing("`user`", "token_version",
                 "ALTER TABLE `user` ADD COLUMN `token_version` INT NOT NULL DEFAULT 0 COMMENT '令牌版本号'");
+        addColumnIfMissing("file_info", "playable",
+                "ALTER TABLE file_info ADD COLUMN `playable` TINYINT(1) NULL COMMENT '浏览器可直播'");
+        addColumnIfMissing("file_info", "transcode_status",
+                "ALTER TABLE file_info ADD COLUMN `transcode_status` TINYINT NULL COMMENT '转码状态'");
+        addColumnIfMissing("file_info", "transcode_progress",
+                "ALTER TABLE file_info ADD COLUMN `transcode_progress` INT NULL COMMENT '转码进度'");
+        addColumnIfMissing("file_info", "transcode_key",
+                "ALTER TABLE file_info ADD COLUMN `transcode_key` VARCHAR(128) NULL");
+        addColumnIfMissing("file_info", "transcode_nonce",
+                "ALTER TABLE file_info ADD COLUMN `transcode_nonce` VARCHAR(24) NULL");
+        addColumnIfMissing("file_info", "transcode_size",
+                "ALTER TABLE file_info ADD COLUMN `transcode_size` BIGINT NULL");
     }
 
     private void addColumnIfMissing(String table, String column, String ddl) {

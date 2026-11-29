@@ -142,7 +142,10 @@
             <span v-else>{{ categoryIcon(item) }}</span>
           </div>
           <div class="name" :title="item.name">{{ item.name }}</div>
-          <div class="meta">{{ item.isFolder ? '文件夹' : formatSize(item.size) }}</div>
+          <div class="meta">
+            {{ item.isFolder ? '文件夹' : formatSize(item.size) }}
+            <span v-if="videoTag(item)" class="vtag">{{ videoTag(item) }}</span>
+          </div>
         </div>
       </div>
 
@@ -168,6 +171,7 @@
                 <div class="fname" @click="openItem(item)">
                   <span class="icon">{{ categoryIcon(item) }}</span>
                   <span>{{ item.name }}</span>
+                  <span v-if="videoTag(item)" class="vtag">{{ videoTag(item) }}</span>
                 </div>
               </td>
               <td class="muted" v-if="section === 'trash' || keyword">{{ item.path || '/' }}</td>
@@ -202,6 +206,29 @@
                        :current-page="page" @current-change="(p: number) => { page = p; load() }" />
       </div>
     </main>
+
+    <!-- 视频转码面板 -->
+    <el-dialog v-model="transDlg.visible" :title="transDlg.name" width="480px" @close="stopPoll">
+      <el-alert type="warning" :closable="false"
+                title="该视频编码浏览器无法直接播放(如 H.265/mkv/avi)" />
+      <div v-if="transDlg.status === 1 || transDlg.status === 2" style="margin-top: 14px">
+        <el-progress :percentage="transDlg.progress" :stroke-width="10" />
+        <div class="muted" style="margin-top: 6px">
+          {{ transDlg.status === 1 ? '排队中...' : '转码进行中(H.264 MP4)' }} · 转码期间不影响其他功能
+        </div>
+        <el-button size="small" style="margin-top: 10px" @click="cancelTrans">取消转码</el-button>
+      </div>
+      <div v-else-if="transDlg.status === 4" style="margin-top: 14px">
+        <el-alert type="error" :closable="false" title="上次转码失败或已取消,可重试" />
+        <el-button type="primary" size="small" style="margin-top: 10px" @click="startTrans">重新转码</el-button>
+      </div>
+      <div v-else style="margin-top: 14px">
+        <div class="muted">转码为 H.264 MP4 后即可在线播放,原片保留可随时下载。</div>
+        <el-button type="primary" style="margin-top: 10px" :loading="transDlg.starting" @click="startTrans">
+          开始转码
+        </el-button>
+      </div>
+    </el-dialog>
 
     <!-- 视频预览 -->
     <el-dialog v-model="videoDlg.visible" :title="videoDlg.name" width="860px" destroy-on-close top="6vh">
@@ -387,6 +414,11 @@ const audioDlg = reactive({ visible: false, name: '', url: '' })
 const pdfDlg = reactive({ visible: false, name: '', url: '' })
 const textDlg = reactive({ visible: false, name: '', content: '', fileId: 0, editing: false, editContent: '', saving: false })
 const pwdDlg = reactive({ visible: false, old: '', next: '', confirm: '', saving: false })
+const transDlg = reactive({
+  visible: false, name: '', fileId: 0,
+  status: null as number | null, progress: 0, starting: false,
+  timer: 0 as ReturnType<typeof setInterval> | 0
+})
 const detailDlg = reactive({ visible: false, item: null as FileItem | null })
 const inviteDlg = reactive({ visible: false, count: 1, generated: 0, items: [] as MyInvite[], saving: false })
 const genMax = computed(() => (auth.isAdmin ? 20 : Math.max(1, 5 - inviteDlg.generated)))
@@ -527,6 +559,17 @@ function openItem(item: FileItem) {
     viewer.index = Math.max(0, imageItems.findIndex((i) => i.id === item.id))
     viewer.visible = true
   } else if (isVideo(item)) {
+    // 不可直播且尚无转码版 → 打开转码面板;有转码版 → 播转码版;否则直接播原片
+    if (item.playable === false && item.transcodeStatus !== 3) {
+      openTranscode(item)
+      return
+    }
+    if (item.transcodeStatus === 3) {
+      videoDlg.name = item.name + '(转码版)'
+      videoDlg.url = fileApi.transcodeRawUrl(item.id)
+      videoDlg.visible = true
+      return
+    }
     videoDlg.name = item.name
     videoDlg.url = fileApi.rawUrl(item.id)
     videoDlg.visible = true
@@ -805,6 +848,80 @@ async function doChangePassword() {
   }
 }
 
+// ---------- 视频转码 ----------
+
+function videoTag(item: FileItem): string {
+  if (item.category !== 'VIDEO' || item.isFolder) return ''
+  if (item.transcodeStatus === 3) return '转码版✓'
+  if (item.playable === false) {
+    return item.transcodeStatus === 1 || item.transcodeStatus === 2
+      ? `转码中 ${item.transcodeProgress ?? 0}%`
+      : '需转码'
+  }
+  return ''
+}
+
+async function openTranscode(item: FileItem) {
+  transDlg.name = item.name
+  transDlg.fileId = item.id
+  transDlg.visible = true
+  stopPoll()
+  await refreshTrans()
+  if (transDlg.status === 1 || transDlg.status === 2) {
+    startPoll()
+  }
+}
+
+function startPoll() {
+  stopPoll()
+  transDlg.timer = setInterval(refreshTrans, 3000)
+}
+
+function stopPoll() {
+  if (transDlg.timer) {
+    clearInterval(transDlg.timer)
+    transDlg.timer = 0
+  }
+}
+
+async function refreshTrans() {
+  try {
+    const s = await fileApi.transcodeStatus(transDlg.fileId)
+    transDlg.status = s.status
+    transDlg.progress = s.progress ?? 0
+    if (s.ready) {
+      stopPoll()
+      transDlg.visible = false
+      videoDlg.name = transDlg.name + '(转码版)'
+      videoDlg.url = fileApi.transcodeRawUrl(transDlg.fileId)
+      videoDlg.visible = true
+      load()
+    }
+    if (s.status === 4) {
+      stopPoll()
+    }
+  } catch { /* ignore */ }
+}
+
+async function startTrans() {
+  transDlg.starting = true
+  try {
+    await fileApi.transcodeStart(transDlg.fileId)
+    transDlg.status = 2
+    transDlg.progress = 0
+    startPoll()
+  } finally {
+    transDlg.starting = false
+  }
+}
+
+async function cancelTrans() {
+  await fileApi.transcodeCancel(transDlg.fileId)
+  stopPoll()
+  transDlg.status = 4
+  transDlg.progress = 0
+}
+
 // ---------- 重复文件 ----------
 
 const dupDlg = reactive({ visible: false, loading: false, groups: [] as Array<{ sha256: string; size: number; items: FileItem[] }> })
@@ -877,6 +994,10 @@ async function trashDuplicate(id: number) {
 .file-table tr:hover td { background: #f5f7fa; }
 .fname .icon { margin-right: 2px; }
 .fname:hover { color: #409eff; }
+.vtag {
+  color: #e6a23c; font-size: 10px; margin-left: 4px;
+  border: 1px solid #f3d19e; border-radius: 4px; padding: 0 4px; white-space: nowrap;
+}
 .file-table tbody tr { transition: background 0.15s; }
 @keyframes batchIn {
   from { opacity: 0; transform: translateY(-6px); }

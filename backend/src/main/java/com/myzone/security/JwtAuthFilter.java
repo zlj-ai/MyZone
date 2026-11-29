@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private static final Pattern MEDIA_PATH =
-            Pattern.compile("^/api/files/(zip|\\d+/(raw|thumb|download))$");
+            Pattern.compile("^/api/files/(zip|\\d+/(raw|thumb|download|transcode-raw))$");
 
     private final JwtService jwtService;
     private final UserMapper userMapper;

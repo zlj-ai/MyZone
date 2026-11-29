@@ -114,14 +114,20 @@ public class AdminService {
             throw new ApiException("系统需要保留至少一个管理员");
         }
 
-        // 删除该用户全部文件对象(文件 + 缩略图)与分片
+        // 删除该用户全部文件对象(文件 + 缩略图 + 转码版)与分片
         List<String> fileKeys = fileInfoMapper.selectList(new LambdaQueryWrapper<FileInfo>()
                         .eq(FileInfo::getUserId, id).isNotNull(FileInfo::getStorageKey))
                 .stream().map(FileInfo::getStorageKey).toList();
+        List<String> transcodeKeys = fileInfoMapper.selectList(new LambdaQueryWrapper<FileInfo>()
+                        .eq(FileInfo::getUserId, id).isNotNull(FileInfo::getTranscodeKey))
+                .stream().map(FileInfo::getTranscodeKey).toList();
         List<String> thumbKeys = fileInfoMapper.selectList(new LambdaQueryWrapper<FileInfo>()
                         .eq(FileInfo::getUserId, id).isNotNull(FileInfo::getThumbKey))
                 .stream().map(FileInfo::getThumbKey).toList();
         storage.deleteBatch(properties.getMinio().getBucketFiles(), fileKeys);
+        if (!transcodeKeys.isEmpty()) {
+            storage.deleteBatch(properties.getMinio().getBucketFiles(), transcodeKeys);
+        }
         storage.deleteBatch(properties.getMinio().getBucketThumbs(), thumbKeys);
         List<UploadTask> tasks = taskMapper.selectList(new LambdaQueryWrapper<UploadTask>()
                 .eq(UploadTask::getUserId, id));

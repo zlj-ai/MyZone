@@ -30,5 +30,12 @@ export const fileApi = {
     fetch(`/api/files/${id}/raw?token=${encodeURIComponent(getToken())}`)
       .then((r) => r.text()),
   updateText: (id: number, content: string) =>
-    http.put<unknown, unknown>(`/files/${id}/content`, { content })
+    http.put<unknown, unknown>(`/files/${id}/content`, { content }),
+  transcodeStart: (id: number) => http.post(`/files/${id}/transcode`),
+  transcodeCancel: (id: number) => http.delete(`/files/${id}/transcode`),
+  transcodeStatus: (id: number) =>
+    http.get<unknown, { status: number | null; progress: number | null; ready: boolean }>(
+      `/files/${id}/transcode`),
+  transcodeRawUrl: (id: number) =>
+    `/api/files/${id}/transcode-raw?token=${encodeURIComponent(getToken())}`
 }

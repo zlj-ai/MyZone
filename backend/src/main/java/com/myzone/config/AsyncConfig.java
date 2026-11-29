@@ -13,12 +13,24 @@ import java.util.concurrent.Executor;
 public class AsyncConfig {
 
     @Bean("backgroundExecutor")
-    public Executor backgroundExecutor() {
+    public ThreadPoolTaskExecutor backgroundExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(2);
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(500);
         executor.setThreadNamePrefix("myzone-bg-");
+        executor.initialize();
+        return executor;
+    }
+
+    /** 转码专用单线程池:串行执行,避免多视频同时转码拖垮在线服务。 */
+    @Bean("transcodeExecutor")
+    public ThreadPoolTaskExecutor transcodeExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("myzone-transcode-");
         executor.initialize();
         return executor;
     }

@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -116,6 +117,7 @@ public class ThumbnailService {
             String sha256 = KeyHierarchyService.toHex(digest.digest());
             String thumbKey = null;
             Long thumbSize = null;
+            Boolean playableResult = null;
             if (image && file.getSize() > 0) {
                 byte[] jpeg = imageThumbnail(head.toByteArray());
                 if (jpeg != null) {
@@ -124,17 +126,35 @@ public class ThumbnailService {
                     thumbSize = (long) jpeg.length;
                 }
             } else if (video && file.getSize() > 0) {
-                byte[] jpeg = videoThumbnail(head.toByteArray());
-                if (jpeg != null) {
-                    String key = saveThumb(file, jpeg);
-                    thumbKey = key;
-                    thumbSize = (long) jpeg.length;
+                // 抽帧与编码探测共用同一个解密头部临时文件
+                Path temp = null;
+                try {
+                    temp = Files.createTempFile("myzone-video-", ".bin");
+                    Files.write(temp, head.toByteArray());
+                    playableResult = probePlayable(temp);
+                    byte[] jpeg = runFfmpegThumbnail(temp);
+                    if (jpeg != null) {
+                        String key = saveThumb(file, jpeg);
+                        thumbKey = key;
+                        thumbSize = (long) jpeg.length;
+                    }
+                } finally {
+                    if (temp != null) {
+                        try {
+                            Files.deleteIfExists(temp);
+                            Files.deleteIfExists(temp.resolveSibling(temp.getFileName() + ".jpg"));
+                        } catch (Exception ignored) {
+                        }
+                    }
                 }
             }
 
             FileInfo latest = fileMapper.selectById(fileId);
             if (latest != null) {
                 latest.setSha256(sha256);
+                if (playableResult != null) {
+                    latest.setPlayable(playableResult);
+                }
                 if (thumbKey != null) {
                     latest.setThumbKey(thumbKey);
                     latest.setThumbSize(thumbSize);
@@ -164,11 +184,46 @@ public class ThumbnailService {
         }
     }
 
-    private byte[] videoThumbnail(byte[] headBytes) {
-        Path temp = null;
+    /** ffprobe 探测编码:视频流 h264/vp8/vp9/av1 且音频流(如有)aac/mp3/opus/vorbis/flac → 浏览器可直播。 */
+    private Boolean probePlayable(Path temp) {
         try {
-            temp = Files.createTempFile("myzone-thumb-", ".bin");
-            Files.write(temp, headBytes);
+            ProcessBuilder pb = new ProcessBuilder(properties.getFfmpegPath().replace("ffmpeg", "ffprobe"),
+                    "-v", "error", "-print_format", "json", "-show_streams", temp.toString());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                return null;
+            }
+            String json = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            com.fasterxml.jackson.databind.JsonNode root =
+                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            boolean hasVideo = false, videoOk = true, audioOk = true;
+            Set<String> okVideo = Set.of("h264", "vp8", "vp9", "av1");
+            Set<String> okAudio = Set.of("aac", "mp3", "opus", "vorbis", "flac");
+            for (com.fasterxml.jackson.databind.JsonNode stream : root.path("streams")) {
+                String type = stream.path("codec_type").asText();
+                String codec = stream.path("codec_name").asText("").toLowerCase();
+                if ("video".equals(type)) {
+                    hasVideo = true;
+                    if (!okVideo.contains(codec)) {
+                        videoOk = false;
+                    }
+                } else if ("audio".equals(type)) {
+                    if (!okAudio.contains(codec)) {
+                        audioOk = false;
+                    }
+                }
+            }
+            return hasVideo && videoOk && audioOk;
+        } catch (Exception e) {
+            log.debug("ffprobe 探测失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private byte[] runFfmpegThumbnail(Path temp) {
+        try {
             Path jpg = temp.resolveSibling(temp.getFileName() + ".jpg");
             ProcessBuilder pb = new ProcessBuilder(
                     properties.getFfmpegPath(), "-y", "-ss", "1", "-i", temp.toString(),
@@ -187,14 +242,6 @@ public class ThumbnailService {
         } catch (Exception e) {
             log.warn("视频缩略图生成失败: {}", e.getMessage());
             return null;
-        } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                    Files.deleteIfExists(temp.resolveSibling(temp.getFileName() + ".jpg"));
-                } catch (Exception ignored) {
-                }
-            }
         }
     }
 

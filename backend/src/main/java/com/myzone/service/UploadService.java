@@ -21,6 +21,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.crypto.SecretKey;
 import java.io.ByteArrayInputStream;
@@ -224,7 +226,7 @@ public class UploadService {
         log.info("上传完成: user={} file={} size={} -> {}", userId, finalName, size, task.getObjectKey());
 
         // 后台任务:计算 SHA-256、生成缩略图
-        thumbnailService.postProcess(file.getId());
+        triggerPostProcess(file.getId());
         return FileItem.from(file, null);
     }
 
@@ -299,7 +301,7 @@ public class UploadService {
         userMapper.addUsedBytes(userId, req.size());
         log.info("秒传命中: user={} file={} size={} sha256={}", userId, finalName, req.size(),
                 req.sha256().substring(0, 8) + "…");
-        thumbnailService.postProcess(file.getId());
+        triggerPostProcess(file.getId());
         return FileItem.from(file, null);
     }
 
@@ -346,6 +348,20 @@ public class UploadService {
             sb.append(i);
         }
         return sb.toString();
+    }
+
+    /** 事务内触发后台收尾:注册 afterCommit,避免异步线程读到未提交数据。 */
+    private void triggerPostProcess(Long fileId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    thumbnailService.postProcess(fileId);
+                }
+            });
+        } else {
+            thumbnailService.postProcess(fileId);
+        }
     }
 
     private static String human(long bytes) {

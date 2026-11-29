@@ -18,6 +18,9 @@ export interface FileItem {
   category: string
   hasThumb: boolean
   sha256: string | null
+  playable: boolean | null
+  transcodeStatus: number | null
+  transcodeProgress: number | null
   updatedAt: string
   path: string | null
 }

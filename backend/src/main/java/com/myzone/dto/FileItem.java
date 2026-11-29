@@ -15,12 +15,16 @@ public record FileItem(
         String category,
         Boolean hasThumb,
         String sha256,
+        Boolean playable,
+        Integer transcodeStatus,
+        Integer transcodeProgress,
         LocalDateTime updatedAt,
         String path) {
 
     public static FileItem from(com.myzone.entity.FileInfo f, String path) {
         return new FileItem(f.getId(), f.getParentId(), f.getName(), f.getIsFolder(), f.getSize(),
                 f.getMime(), f.getCategory(), f.getThumbKey() != null, f.getSha256(),
+                f.getPlayable(), f.getTranscodeStatus(), f.getTranscodeProgress(),
                 f.getUpdatedAt(), path);
     }
 }

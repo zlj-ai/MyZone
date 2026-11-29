@@ -35,6 +35,7 @@ public class FileController {
 
     private final FileService fileService;
     private final MediaService mediaService;
+    private final com.myzone.service.TranscodeService transcodeService;
 
     @GetMapping("/list")
     public ApiResponse<PageResult<FileItem>> list(
@@ -92,6 +93,25 @@ public class FileController {
     public ApiResponse<Void> batchMove(@Valid @RequestBody BatchMoveRequest req) {
         fileService.move(SecurityUtils.currentUser().id(), req.ids(), req.targetParentId());
         return ApiResponse.ok();
+    }
+
+    // ---------- 视频转码 ----------
+
+    @PostMapping("/{id}/transcode")
+    public ApiResponse<Void> startTranscode(@PathVariable long id) {
+        transcodeService.start(SecurityUtils.currentUser().id(), id);
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/{id}/transcode")
+    public ApiResponse<Void> cancelTranscode(@PathVariable long id) {
+        transcodeService.cancel(SecurityUtils.currentUser().id(), id);
+        return ApiResponse.ok();
+    }
+
+    @GetMapping("/{id}/transcode")
+    public ApiResponse<Map<String, Object>> transcodeStatus(@PathVariable long id) {
+        return ApiResponse.ok(transcodeService.status(SecurityUtils.currentUser().id(), id));
     }
 
     @GetMapping("/duplicates")

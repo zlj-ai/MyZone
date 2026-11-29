@@ -136,14 +136,22 @@ public class MediaService {
 
     private void writeStream(SecretKey dek, FileInfo file, HttpServletRequest request,
                              HttpServletResponse response, boolean attachment) {
-        long size = file.getSize() == null ? 0 : file.getSize();
+        writeStream(dek, file.getStorageKey(), file.getNonce(), file.getSize(), file.getName(),
+                request, response, attachment);
+    }
+
+    /** 按对象键/随机数/明文大小输出(支持转码版)。 */
+    private void writeStream(SecretKey dek, String storageKey, String nonceBase64, Long sizeObj,
+                             String filename, HttpServletRequest request,
+                             HttpServletResponse response, boolean attachment) {
+        long size = sizeObj == null ? 0 : sizeObj;
         String rangeHeader = request == null ? null : request.getHeader("Range");
 
         response.setHeader("Accept-Ranges", "bytes");
         response.setHeader("ETag", '"' + Base64.getEncoder().encodeToString(
-                ("f" + file.getId() + "-" + size).getBytes(StandardCharsets.UTF_8)) + '"');
+                ("f" + storageKey + "-" + size).getBytes(StandardCharsets.UTF_8)) + '"');
         if (attachment) {
-            response.setHeader("Content-Disposition", attachment(file.getName()));
+            response.setHeader("Content-Disposition", attachment(filename));
         } else {
             response.setHeader("Content-Disposition", "inline");
         }
@@ -167,8 +175,8 @@ public class MediaService {
                         ChunkCrypto.blockCiphertextOffset(lastBlock) + ChunkCrypto.CT_BLOCK_SIZE,
                         ChunkCrypto.ciphertextSize(size));
                 InputStream ciphertext = storage.get(properties.getMinio().getBucketFiles(),
-                        file.getStorageKey(), ctOffset, ctEnd - ctOffset);
-                byte[] fileNonce = Base64.getDecoder().decode(file.getNonce());
+                        storageKey, ctOffset, ctEnd - ctOffset);
+                byte[] fileNonce = Base64.getDecoder().decode(nonceBase64);
                 response.setStatus(206);
                 response.setHeader("Content-Range", "bytes " + start + "-" + end + "/" + size);
                 response.setContentLengthLong(length);
@@ -184,7 +192,7 @@ public class MediaService {
             response.setStatus(200);
             response.setContentLengthLong(size);
             InputStream ciphertext = storage.get(properties.getMinio().getBucketFiles(),
-                    file.getStorageKey(), 0, -1);
+                    storageKey, 0, -1);
             try (InputStream plain = EncryptedStreams.decryptingStream(dek, ciphertext, size)) {
                 plain.transferTo(response.getOutputStream());
                 response.getOutputStream().flush();
@@ -195,6 +203,21 @@ public class MediaService {
             // 客户端中断(视频拖动/取消下载)会触发 IOException,静默处理
             log.debug("流输出中断: {}", e.getMessage());
         }
+    }
+
+    /** 转码版流式输出(支持 Range)。 */
+    public void writeTranscodePreview(long userId, FileInfo file, HttpServletRequest request,
+                                      HttpServletResponse response) {
+        if (file.getTranscodeKey() == null || file.getTranscodeNonce() == null) {
+            throw new ApiException(404, "转码版尚未生成");
+        }
+        String baseName = file.getName();
+        int dot = baseName.lastIndexOf('.');
+        if (dot > 0) {
+            baseName = baseName.substring(0, dot);
+        }
+        writeStream(dekResolver.resolve(userId), file.getTranscodeKey(), file.getTranscodeNonce(),
+                file.getTranscodeSize(), baseName + "-transcoded.mp4", request, response, false);
     }
 
     private static String attachment(String filename) {

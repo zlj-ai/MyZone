@@ -464,6 +464,9 @@ public class FileService {
             if (f.getStorageKey() != null) {
                 fileKeys.add(f.getStorageKey());
             }
+            if (f.getTranscodeKey() != null) {
+                fileKeys.add(f.getTranscodeKey());
+            }
             if (f.getThumbKey() != null) {
                 thumbKeys.add(f.getThumbKey());
             }

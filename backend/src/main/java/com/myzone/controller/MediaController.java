@@ -37,6 +37,12 @@ public class MediaController {
         mediaService.writeDownload(userId, fileService.getOwned(userId, id), response);
     }
 
+    @GetMapping("/{id}/transcode-raw")
+    public void transcodeRaw(@PathVariable long id, HttpServletRequest request, HttpServletResponse response) {
+        long userId = SecurityUtils.currentUser().id();
+        mediaService.writeTranscodePreview(userId, fileService.getOwned(userId, id), request, response);
+    }
+
     @GetMapping("/{id}/thumb")
     public void thumb(@PathVariable long id, HttpServletResponse response) {
         long userId = SecurityUtils.currentUser().id();
