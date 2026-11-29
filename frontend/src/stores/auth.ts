@@ -29,7 +29,11 @@ export const useAuthStore = defineStore('auth', {
     async refreshMe() {
       this.user = await authApi.me()
     },
-    logout() {
+    async logout() {
+      // 服务端令牌失效(失败不阻塞本地登出)
+      try {
+        await authApi.logout()
+      } catch { /* ignore */ }
       this.token = ''
       this.user = null
       localStorage.removeItem(TOKEN_KEY)

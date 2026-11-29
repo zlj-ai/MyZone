@@ -77,12 +77,15 @@ openssl rand -base64 32   # 根加密密钥(MYZONE_MASTER_KEY)
 
 ### ⚠️ 备份与安全须知(重要)
 
+- **一键备份**:双击运行 `scripts/backup.bat`,自动导出 MySQL 元数据 + MinIO 全部密文到 `backup/` 目录(建议定期执行并复制到异地);
 - 需要备份的只有两样:**`.env` 文件** 和 **三个 Docker 数据卷**;
 - 根密钥决定一切:若未在 `.env` 配置 `MYZONE_MASTER_KEY`,系统会在首次启动自动生成并保存到 `app-data` 卷。
   **请务必把它导出并妥善保管**(`docker exec myzone-backend cat /data/keys/master.key`),
   丢失根密钥 = 所有文件永久无法解密;
 - 若要公网访问,建议在前面加一层 HTTPS 反向代理(如 Nginx/Caddy),避免明文 HTTP 传输登录凭据;
-- 定期 `docker compose down` 后备份卷数据,或给 MySQL/MinIO 目录做快照。
+- **恢复流程**:1) 全新 `docker compose up -d` → 2) 恢复 `.env`(含根密钥)并重启 →
+  3) `docker exec -i myzone-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" myzone' < myzone-meta.sql` →
+  4) `mc mirror` 反向把备份的 minio-files 回灌到桶(或直接把备份目录挂为 minio-data 卷)。
 
 ## 常用运维命令
 

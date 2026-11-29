@@ -104,7 +104,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../api/admin'
 import type { InviteCode, UserInfo } from '../types'
 import { useAuthStore } from '../stores/auth'
@@ -228,4 +227,9 @@ function logout() {
 .card .num { font-size: 26px; font-weight: 700; }
 .cols { display: flex; gap: 14px; align-items: flex-start; }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+@media (max-width: 768px) {
+  .cols { flex-direction: column; }
+  .cards { flex-wrap: wrap; }
+  .card { min-width: 45%; }
+}
 </style>

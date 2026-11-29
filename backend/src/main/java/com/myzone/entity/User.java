@@ -31,6 +31,9 @@ public class User {
     /** 1 启用 0 禁用 */
     private Integer status;
 
+    /** 令牌版本号:改密/登出/禁用时递增,使旧 JWT 全部失效 */
+    private Integer tokenVersion;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

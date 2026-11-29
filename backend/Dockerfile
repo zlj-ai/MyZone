@@ -6,8 +6,8 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests
 
 FROM eclipse-temurin:17-jre
-# 内置 ffmpeg:容器部署即启用视频缩略图,无需手动安装
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+# 内置 ffmpeg(视频缩略图)与 curl(healthcheck)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/target/myzone-backend.jar app.jar

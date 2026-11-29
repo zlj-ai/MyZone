@@ -49,4 +49,10 @@ public class AuthController {
         authService.changePassword(SecurityUtils.currentUser().id(), req.oldPassword(), req.newPassword());
         return ApiResponse.ok();
     }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout() {
+        authService.logout(SecurityUtils.currentUser().id());
+        return ApiResponse.ok();
+    }
 }

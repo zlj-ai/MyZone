@@ -1,5 +1,4 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
 
 export const TOKEN_KEY = 'myzone_token'
 

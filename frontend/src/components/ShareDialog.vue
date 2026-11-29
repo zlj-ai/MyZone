@@ -37,7 +37,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
 import { shareApi } from '../api/share'
 
 const visible = ref(false)

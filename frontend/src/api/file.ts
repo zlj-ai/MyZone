@@ -25,6 +25,7 @@ export const fileApi = {
   thumbUrl: (id: number) => `/api/files/${id}/thumb?token=${encodeURIComponent(getToken())}`,
   downloadUrl: (id: number) => `/api/files/${id}/download?token=${encodeURIComponent(getToken())}`,
   summary: () => http.get<unknown, StorageSummary>('/storage/summary'),
+  duplicates: () => http.get<unknown, Array<{ sha256: string; size: number; items: FileItem[] }>>('/files/duplicates'),
   textContent: (id: number) =>
     fetch(`/api/files/${id}/raw?token=${encodeURIComponent(getToken())}`)
       .then((r) => r.text()),

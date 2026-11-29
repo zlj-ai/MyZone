@@ -34,12 +34,13 @@ public class JwtService {
         this.key = Keys.hmacShaKeyFor(bytes);
     }
 
-    public String createAccessToken(long userId, String username, String role) {
+    public String createAccessToken(long userId, String username, String role, int tokenVersion) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("typ", TYPE_ACCESS);
         claims.put("uid", userId);
         claims.put("username", username);
         claims.put("role", role);
+        claims.put("ver", tokenVersion);
         Date now = new Date();
         Date expiry = new Date(now.getTime() + properties.getJwt().getExpireDays() * 86_400_000L);
         return Jwts.builder()

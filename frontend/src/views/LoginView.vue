@@ -47,7 +47,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 
@@ -122,7 +121,7 @@ async function doRegister() {
   animation: float2 14s ease-in-out infinite;
 }
 .login-card {
-  width: 400px;
+  width: min(400px, 92vw);
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 255, 255, 0.7);

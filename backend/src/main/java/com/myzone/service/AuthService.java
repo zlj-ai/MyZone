@@ -56,6 +56,7 @@ public class AuthService {
         user.setQuotaBytes(DEFAULT_QUOTA);
         user.setUsedBytes(0L);
         user.setStatus(1);
+        user.setTokenVersion(0);
         user.setCreatedAt(LocalDateTime.now());
         user.setUpdatedAt(LocalDateTime.now());
         user.setDekWrapped(null);
@@ -69,7 +70,8 @@ public class AuthService {
         inviteCodeMapper.updateById(invite);
 
         log.info("新用户注册: {} (id={})", username, user.getId());
-        return Map.of("token", jwtService.createAccessToken(user.getId(), user.getUsername(), user.getRole()),
+        return Map.of("token", jwtService.createAccessToken(user.getId(), user.getUsername(), user.getRole(),
+                        user.getTokenVersion()),
                 "user", toUserInfo(user));
     }
 
@@ -82,7 +84,8 @@ public class AuthService {
         if (user.getStatus() == null || user.getStatus() != 1) {
             throw new ApiException("账号已被禁用,请联系管理员");
         }
-        return Map.of("token", jwtService.createAccessToken(user.getId(), user.getUsername(), user.getRole()),
+        return Map.of("token", jwtService.createAccessToken(user.getId(), user.getUsername(), user.getRole(),
+                        user.getTokenVersion() == null ? 0 : user.getTokenVersion()),
                 "user", toUserInfo(user));
     }
 
@@ -94,7 +97,7 @@ public class AuthService {
         return toUserInfo(user);
     }
 
-    /** 用户自助修改密码:校验旧密码;已登录的令牌保持有效。 */
+    /** 用户自助修改密码:校验旧密码;递增令牌版本号使所有旧令牌失效(需重新登录)。 */
     public void changePassword(long userId, String oldPassword, String newPassword) {
         User user = userMapper.selectById(userId);
         if (user == null) {
@@ -104,9 +107,23 @@ public class AuthService {
             throw new ApiException("原密码错误");
         }
         user.setPasswordHash(passwordEncoder.encode(newPassword));
-        user.setUpdatedAt(LocalDateTime.now());
+        bumpTokenVersion(user);
         userMapper.updateById(user);
-        log.info("用户修改密码: {} (id={})", user.getUsername(), userId);
+        log.info("用户修改密码: {} (id={}),全部旧令牌已失效", user.getUsername(), userId);
+    }
+
+    /** 登出:递增令牌版本号,当前令牌立即失效。 */
+    public void logout(long userId) {
+        User user = userMapper.selectById(userId);
+        if (user != null) {
+            bumpTokenVersion(user);
+            userMapper.updateById(user);
+        }
+    }
+
+    private void bumpTokenVersion(User user) {
+        user.setTokenVersion((user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1);
+        user.setUpdatedAt(LocalDateTime.now());
     }
 
     public UserInfo toUserInfo(User user) {

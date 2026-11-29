@@ -1,7 +1,9 @@
 <template>
   <div class="home">
+    <!-- 移动端侧边栏遮罩 -->
+    <div class="sidebar-mask" :class="{ show: sidebarOpen }" @click="sidebarOpen = false"></div>
     <!-- 侧边栏 -->
-    <aside class="sidebar">
+    <aside class="sidebar" :class="{ open: sidebarOpen }">
       <div class="brand">☁️ MyZone</div>
       <div class="nav">
         <div v-for="sec in fileSections" :key="sec.key" class="nav-item"
@@ -14,6 +16,9 @@
         </div>
         <div class="nav-item" :class="{ active: section === 'shares' }" @click="switchSection('shares')">
           <span class="ni">🔗</span>我的分享
+        </div>
+        <div class="nav-item" @click="openDuplicates">
+          <span class="ni">🧬</span>重复文件
         </div>
         <div v-if="auth.isAdmin" class="nav-item" @click="router.push('/admin')">
           <span class="ni">⚙️</span>管理后台
@@ -31,6 +36,7 @@
     <main class="main" @dragover.prevent="dragging = true" @dragleave="dragging = false"
           @drop.prevent="onDrop" :class="{ 'drop-zone-active': dragging }">
       <header class="topbar">
+        <el-button class="menu-btn" :icon="Fold" circle @click="sidebarOpen = !sidebarOpen" />
         <div class="crumbs" v-if="section !== 'trash' && section !== 'shares'">
           <el-breadcrumb separator="/">
             <el-breadcrumb-item v-for="(c, i) in breadcrumbs" :key="i">
@@ -240,6 +246,35 @@
       </el-descriptions>
     </el-dialog>
 
+    <!-- 重复文件 -->
+    <el-dialog v-model="dupDlg.visible" title="🧬 重复文件检测" width="720px">
+      <el-alert v-if="!dupDlg.loading && dupDlg.groups.length === 0" type="success" :closable="false"
+                title="没有发现重复文件,空间很干净" />
+      <div v-for="g in dupDlg.groups" :key="g.sha256" class="dup-group">
+        <div class="dup-head">
+          <span class="dup-size">{{ formatSize(g.size) }}</span> × {{ g.items.length }} 个副本
+          <span class="muted">· 共浪费 {{ formatSize(g.size * (g.items.length - 1)) }}</span>
+        </div>
+        <el-table :data="g.items" size="small">
+          <el-table-column label="文件" min-width="200">
+            <template #default="{ row }">
+              <div class="fname"><span class="icon">{{ categoryIcon(row) }}</span>{{ row.name }}
+                <span class="muted" style="margin-left:6px">{{ row.path }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110">
+            <template #default="{ row }">
+              <el-button link type="danger" size="small" @click="trashDuplicate(row.id)">移入回收站</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div v-if="dupDlg.loading" style="padding: 30px; text-align: center">
+        <el-icon class="is-loading" :size="26"><LoadingIcon /></el-icon>
+      </div>
+    </el-dialog>
+
     <!-- 我的邀请码 -->
     <el-dialog v-model="inviteDlg.visible" title="我的邀请码" width="460px">
       <el-alert :type="auth.isAdmin ? 'info' : 'warning'" :closable="false"
@@ -298,8 +333,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox, ElImageViewer } from 'element-plus'
-import { Search, FolderAdd, Upload, CaretTop, CaretBottom } from '@element-plus/icons-vue'
+import { Search, FolderAdd, Upload, CaretTop, CaretBottom, Fold, Loading as LoadingIcon } from '@element-plus/icons-vue'
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
 import { authApi } from '../api/auth'
@@ -327,6 +361,7 @@ const fileSections = [
 ] as const
 
 const section = ref<Section>('all')
+const sidebarOpen = ref(false)
 const parentId = ref<number | null>(null)
 const breadcrumbs = ref<Breadcrumb[]>([{ id: null, name: '全部文件' }])
 const items = ref<any[]>([])
@@ -759,12 +794,37 @@ async function doChangePassword() {
   pwdDlg.saving = true
   try {
     await authApi.changePassword(pwdDlg.old, pwdDlg.next)
-    ElMessage.success('密码修改成功')
+    // 服务端已递增令牌版本,旧登录态全部失效,强制重新登录
+    ElMessage.success('密码修改成功,请重新登录')
     pwdDlg.visible = false
     pwdDlg.old = pwdDlg.next = pwdDlg.confirm = ''
+    await auth.logout()
+    router.push('/login')
   } finally {
     pwdDlg.saving = false
   }
+}
+
+// ---------- 重复文件 ----------
+
+const dupDlg = reactive({ visible: false, loading: false, groups: [] as Array<{ sha256: string; size: number; items: FileItem[] }> })
+
+async function openDuplicates() {
+  sidebarOpen.value = false
+  dupDlg.visible = true
+  dupDlg.loading = true
+  try {
+    dupDlg.groups = await fileApi.duplicates()
+  } finally {
+    dupDlg.loading = false
+  }
+}
+
+async function trashDuplicate(id: number) {
+  await fileApi.trash([id])
+  ElMessage.success('已移入回收站')
+  await openDuplicates()
+  refreshSummary()
 }
 </script>
 
@@ -821,5 +881,41 @@ async function doChangePassword() {
 @keyframes batchIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* 重复文件 */
+.dup-group { margin-bottom: 16px; }
+.dup-head {
+  font-size: 13px; font-weight: 600; padding: 6px 2px;
+  border-bottom: 1px dashed #e4e7ed; margin-bottom: 6px;
+}
+.dup-size { color: #e6a23c; }
+
+/* 移动端侧边栏 */
+.sidebar-mask {
+  display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4);
+  z-index: 99; opacity: 0; transition: opacity 0.25s;
+}
+.sidebar-mask.show { opacity: 1; }
+
+@media (max-width: 768px) {
+  .menu-btn { display: inline-flex; }
+  .sidebar {
+    position: fixed; z-index: 100; left: 0; top: 0; bottom: 0;
+    transform: translateX(-100%); transition: transform 0.28s ease;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.2);
+  }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-mask.show { display: block; }
+  .file-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+  .file-card .thumb { width: 52px; height: 52px; font-size: 30px; }
+  .main { padding: 12px; }
+  .tools { width: 100%; }
+  .tools .el-input { width: 100% !important; }
+  .upload-panel { width: calc(100vw - 24px); right: 12px; }
+  .batch-bar { flex-wrap: wrap; }
+}
+@media (min-width: 769px) {
+  .menu-btn { display: none; }
 }
 </style>

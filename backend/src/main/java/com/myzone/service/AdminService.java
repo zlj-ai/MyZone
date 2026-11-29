@@ -88,6 +88,12 @@ public class AdminService {
         if (StringUtils.hasText(newPassword)) {
             user.setPasswordHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
                     .encode(newPassword.trim()));
+            // 重置密码后使该用户所有旧令牌失效
+            user.setTokenVersion((user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1);
+        }
+        if (status != null && status != 1) {
+            // 禁用后使所有旧令牌立即失效
+            user.setTokenVersion((user.getTokenVersion() == null ? 0 : user.getTokenVersion()) + 1);
         }
         user.setUpdatedAt(LocalDateTime.now());
         userMapper.updateById(user);

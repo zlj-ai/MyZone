@@ -94,6 +94,11 @@ public class FileController {
         return ApiResponse.ok();
     }
 
+    @GetMapping("/duplicates")
+    public ApiResponse<List<Map<String, Object>>> duplicates() {
+        return ApiResponse.ok(fileService.findDuplicates(SecurityUtils.currentUser().id()));
+    }
+
     @GetMapping("/zip")
     public void zip(@RequestParam("ids") List<Long> ids, HttpServletResponse response) {
         List<FileService.ZipEntry> entries = fileService.collectZipEntries(

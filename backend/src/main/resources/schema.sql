@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS `user` (
     `used_bytes`   BIGINT       NOT NULL DEFAULT 0,
     `dek_wrapped`  TEXT         NULL COMMENT '被根密钥包裹的用户数据加密密钥',
     `status`       TINYINT      NOT NULL DEFAULT 1 COMMENT '1启用 0禁用',
+    `token_version` INT         NOT NULL DEFAULT 0 COMMENT '令牌版本号,改密/登出/禁用后递增使旧令牌失效',
     `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),

@@ -73,7 +73,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElImageViewer } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import { shareApi } from '../api/share'
 import type { ShareAccessInfo } from '../api/share'

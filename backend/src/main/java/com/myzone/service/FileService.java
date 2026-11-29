@@ -343,6 +343,34 @@ public class FileService {
         return freed;
     }
 
+    /** 重复文件检测:按 SHA-256 分组,返回含 2 个以上文件且非空的组(按大小降序)。 */
+    public List<Map<String, Object>> findDuplicates(long userId) {
+        List<FileInfo> files = fileMapper.selectList(new LambdaQueryWrapper<FileInfo>()
+                .eq(FileInfo::getUserId, userId)
+                .eq(FileInfo::getStatus, STATUS_NORMAL)
+                .eq(FileInfo::getIsFolder, false)
+                .isNotNull(FileInfo::getSha256)
+                .gt(FileInfo::getSize, 0));
+        Map<Long, FileInfo> folders = folderMap(userId, false);
+        Map<String, List<FileInfo>> groups = new HashMap<>();
+        for (FileInfo f : files) {
+            groups.computeIfAbsent(f.getSha256(), k -> new ArrayList<>()).add(f);
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (List<FileInfo> group : groups.values()) {
+            if (group.size() < 2) {
+                continue;
+            }
+            Map<String, Object> g = new HashMap<>();
+            g.put("sha256", group.get(0).getSha256());
+            g.put("size", group.get(0).getSize());
+            g.put("items", group.stream().map(f -> FileItem.from(f, pathOf(f, folders))).toList());
+            result.add(g);
+        }
+        result.sort((a, b) -> Long.compare((Long) b.get("size"), (Long) a.get("size")));
+        return result;
+    }
+
     /** 清理超过保留期的回收站项(跨全部用户),返回清理的顶层项数量。 */
     public int purgeExpiredTrash(int days) {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(days);
