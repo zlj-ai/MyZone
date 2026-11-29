@@ -19,8 +19,8 @@ export interface UploadItem {
 }
 
 async function fileSha256(file: File, onProgress: (p: number) => void): Promise<string> {
-  const { SHA256 } = await import('hash-wasm')
-  const hasher = await SHA256.create()
+  const { createSHA256 } = await import('hash-wasm')
+  const hasher = await createSHA256()
   const chunkSize = 8 * 1024 * 1024
   for (let off = 0; off < file.size; off += chunkSize) {
     const buf = await file.slice(off, Math.min(off + chunkSize, file.size)).arrayBuffer()
@@ -74,19 +74,24 @@ export const useUploadStore = defineStore('upload', {
     },
     async uploadOne(item: UploadItem) {
       try {
-        // 0. 计算整文件 SHA-256,尝试秒传(同一用户相同内容直接复用密文对象)
+        // 0. 计算整文件 SHA-256,尝试秒传;哈希失败仅跳过秒传,不阻断上传
         if (!item.uploadId) {
-          item.state = 'hashing'
-          const sha = await fileSha256(item.file, (p) => { item.progress = p })
-          item.progress = 100
-          const hit = await uploadApi.instant(item.name, item.size, item.parentId, sha)
-          if (hit) {
-            item.state = 'done'
-            return
+          try {
+            item.state = 'hashing'
+            const sha = await fileSha256(item.file, (p) => { item.progress = p })
+            item.progress = 100
+            const hit = await uploadApi.instant(item.name, item.size, item.parentId, sha)
+            if (hit) {
+              item.state = 'done'
+              return
+            }
+          } catch (e) {
+            console.warn('秒传校验失败,回退正常上传:', e)
           }
         }
         // 1. 初始化(或恢复)任务
         item.state = 'uploading'
+        item.progress = 0
         if (!item.uploadId) {
           const init = await uploadApi.init(item.name, item.size, item.parentId)
           item.uploadId = init.uploadId
