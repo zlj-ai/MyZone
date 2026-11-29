@@ -41,6 +41,7 @@ public class ShareController {
     private final ShareService shareService;
     private final MediaService mediaService;
     private final JwtService jwtService;
+    private final com.myzone.security.RateLimiter rateLimiter;
 
     // ---------- 需登录 ----------
 
@@ -71,7 +72,9 @@ public class ShareController {
 
     @PostMapping("/public/share/{token}/verify")
     public ApiResponse<Map<String, Object>> verify(@PathVariable String token,
-                                                   @Valid @RequestBody ShareVerifyRequest req) {
+                                                   @Valid @RequestBody ShareVerifyRequest req,
+                                                   jakarta.servlet.http.HttpServletRequest request) {
+        rateLimiter.checkShareVerify(token, request);
         return ApiResponse.ok(shareService.verify(token, req.code()));
     }
 

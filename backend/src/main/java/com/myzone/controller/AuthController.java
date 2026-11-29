@@ -23,14 +23,19 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final com.myzone.security.RateLimiter rateLimiter;
 
     @PostMapping("/register")
-    public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterRequest req) {
+    public ApiResponse<Map<String, Object>> register(@Valid @RequestBody RegisterRequest req,
+                                                     jakarta.servlet.http.HttpServletRequest request) {
+        rateLimiter.checkRegister(request);
         return ApiResponse.ok(authService.register(req));
     }
 
     @PostMapping("/login")
-    public ApiResponse<Map<String, Object>> login(@Valid @RequestBody LoginRequest req) {
+    public ApiResponse<Map<String, Object>> login(@Valid @RequestBody LoginRequest req,
+                                                  jakarta.servlet.http.HttpServletRequest request) {
+        rateLimiter.checkLogin(request);
         return ApiResponse.ok(authService.login(req));
     }
 
