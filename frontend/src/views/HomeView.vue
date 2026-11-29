@@ -55,6 +55,18 @@
             <el-option label="按大小" value="size" />
             <el-option label="按时间" value="createdAt" />
           </el-select>
+          <el-select v-model="sizeFilter" style="width: 118px" @change="page = 1; load()" v-if="isFileSection">
+            <el-option label="全部大小" value="all" />
+            <el-option label="> 1 MB" :value="1048576" />
+            <el-option label="> 100 MB" :value="104857600" />
+            <el-option label="> 1 GB" :value="1073741824" />
+          </el-select>
+          <el-select v-model="timeFilter" style="width: 118px" @change="page = 1; load()" v-if="isFileSection">
+            <el-option label="全部时间" :value="0" />
+            <el-option label="24 小时内" :value="1" />
+            <el-option label="近 7 天" :value="7" />
+            <el-option label="近 30 天" :value="30" />
+          </el-select>
           <el-tooltip :content="sortDir === 'asc' ? '当前升序,点击切换降序' : '当前降序,点击切换升序'">
             <el-button :icon="sortDir === 'asc' ? CaretTop : CaretBottom" @click="toggleSortDir"
                        v-if="isFileSection" />
@@ -75,6 +87,9 @@
               <el-dropdown-item disabled>{{ auth.user?.username }}({{ auth.user?.role }})</el-dropdown-item>
               <el-dropdown-item @click="openInvites">我的邀请码</el-dropdown-item>
               <el-dropdown-item @click="pwdDlg.visible = true">修改密码</el-dropdown-item>
+              <el-dropdown-item divided @click="toggleDark()">
+                🎨 深色 / 浅色模式
+              </el-dropdown-item>
               <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
             </el-dropdown-menu>
             </template>
@@ -370,6 +385,7 @@ import type { FileItem, ShareItem, StorageSummary, Breadcrumb } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { useUploadStore } from '../stores/upload'
 import { formatSize, formatDate, categoryIcon, isImage, isVideo, isAudio, isPdf, isText } from '../utils/format'
+import { toggleDark } from '../utils/theme'
 import MoveDialog from '../components/MoveDialog.vue'
 import ShareDialog from '../components/ShareDialog.vue'
 import UploadManager from '../components/UploadManager.vue'
@@ -400,6 +416,8 @@ const searchMode = ref(false)
 const viewMode = ref<'grid' | 'list'>('grid')
 const sortBy = ref('name')
 const sortDir = ref<'asc' | 'desc'>('asc')
+const sizeFilter = ref<'all' | number>('all')
+const timeFilter = ref(0)
 const loading = ref(false)
 const selection = reactive(new Set<number>())
 const thumbOk = reactive<Record<number, boolean>>({})
@@ -483,7 +501,9 @@ async function load() {
         category: section.value === 'all' ? undefined : section.value.toUpperCase(),
         keyword: searchMode.value ? keyword.value : undefined,
         page: page.value, size,
-        sortBy: sortBy.value, sortOrder: sortDir.value
+        sortBy: sortBy.value, sortOrder: sortDir.value,
+        minSize: sizeFilter.value === 'all' ? undefined : sizeFilter.value,
+        recentDays: timeFilter.value || undefined
       })
       items.value = r.records
       total.value = r.total
@@ -948,7 +968,7 @@ async function trashDuplicate(id: number) {
 <style scoped>
 .home { display: flex; height: 100vh; }
 .sidebar {
-  width: 200px; background: rgba(255, 255, 255, 0.9); border-right: 1px solid #ebeef5;
+  width: 200px; background: var(--mz-surface-trans); border-right: 1px solid var(--mz-border);
   display: flex; flex-direction: column; padding: 16px 12px; flex-shrink: 0;
 }
 .brand { font-size: 20px; font-weight: 700; padding: 4px 8px 16px; }
@@ -964,13 +984,13 @@ async function trashDuplicate(id: number) {
   border-radius: 2px; background: linear-gradient(180deg, #409eff, #36cfc9);
   opacity: 0; transform: scaleY(0); transition: all 0.25s ease;
 }
-.nav-item:hover { background: #f5f7fa; transform: translateX(2px); }
+.nav-item:hover { background: var(--mz-hover-bg); transform: translateX(2px); }
 .nav-item.active {
-  background: #ecf5ff; color: #409eff; font-weight: 600;
+  background: var(--mz-active-bg); color: #409eff; font-weight: 600;
 }
 .nav-item.active::before { opacity: 1; transform: scaleY(1); }
 .ni { margin-right: 8px; }
-.storage { padding: 10px 8px 0; border-top: 1px solid #f0f2f5; }
+.storage { padding: 10px 8px 0; border-top: 1px solid var(--mz-border); }
 
 .main { flex: 1; overflow-y: auto; padding: 16px 22px; }
 .topbar {
@@ -988,10 +1008,10 @@ async function trashDuplicate(id: number) {
 }
 .file-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .file-table th, .file-table td {
-  text-align: left; padding: 10px 12px; border-bottom: 1px solid #f0f2f5;
+  text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--mz-border);
 }
-.file-table th { color: #909399; font-weight: 500; background: #fafafa; }
-.file-table tr:hover td { background: #f5f7fa; }
+.file-table th { color: var(--mz-text-muted); font-weight: 500; background: var(--mz-hover-bg); }
+.file-table tr:hover td { background: var(--mz-hover-bg); }
 .fname .icon { margin-right: 2px; }
 .fname:hover { color: #409eff; }
 .vtag {

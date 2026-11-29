@@ -215,12 +215,12 @@ function logout() {
 <style scoped>
 .admin { display: flex; height: 100vh; }
 .sidebar {
-  width: 200px; background: #fff; border-right: 1px solid #ebeef5;
+  width: 200px; background: var(--mz-surface-trans); border-right: 1px solid var(--mz-border);
   display: flex; flex-direction: column; padding: 16px 12px; gap: 12px;
 }
 .brand { font-size: 18px; font-weight: 700; }
 .nav-item { padding: 10px 12px; border-radius: 8px; cursor: pointer; }
-.nav-item:hover { background: #f5f7fa; }
+.nav-item:hover { background: var(--mz-hover-bg); }
 .main { flex: 1; overflow-y: auto; padding: 20px; }
 .cards { display: flex; gap: 14px; margin-bottom: 16px; }
 .card { flex: 1; text-align: center; }

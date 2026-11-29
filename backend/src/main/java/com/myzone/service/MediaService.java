@@ -104,12 +104,20 @@ public class MediaService {
      * 多选打包下载:边解密边写入 zip 流。
      */
     public void writeZip(long userId, List<FileService.ZipEntry> entries, HttpServletResponse response) {
+        writeZipWithDek(dekResolver.resolve(userId), entries, response);
+    }
+
+    /** 分享打包下载(免登录,凭分享访问令牌)。 */
+    public void writeShareZip(SecretKey dek, List<FileService.ZipEntry> entries, HttpServletResponse response) {
+        writeZipWithDek(dek, entries, response);
+    }
+
+    private void writeZipWithDek(SecretKey dek, List<FileService.ZipEntry> entries, HttpServletResponse response) {
         if (entries.isEmpty()) {
             throw new ApiException("没有可下载的文件");
         }
         response.setContentType("application/zip");
         response.setHeader("Content-Disposition", attachment("MyZone-Files.zip"));
-        SecretKey dek = dekResolver.resolve(userId);
         try (ZipOutputStream zip = new ZipOutputStream(response.getOutputStream(), StandardCharsets.UTF_8)) {
             for (FileService.ZipEntry entry : entries) {
                 FileInfo f = entry.file();
@@ -208,6 +216,17 @@ public class MediaService {
     /** 转码版流式输出(支持 Range)。 */
     public void writeTranscodePreview(long userId, FileInfo file, HttpServletRequest request,
                                       HttpServletResponse response) {
+        writeTranscodeWithDek(dekResolver.resolve(userId), file, request, response);
+    }
+
+    /** 分享端转码版输出。 */
+    public void writeShareTranscode(SecretKey dek, FileInfo file, HttpServletRequest request,
+                                    HttpServletResponse response) {
+        writeTranscodeWithDek(dek, file, request, response);
+    }
+
+    private void writeTranscodeWithDek(SecretKey dek, FileInfo file, HttpServletRequest request,
+                                       HttpServletResponse response) {
         if (file.getTranscodeKey() == null || file.getTranscodeNonce() == null) {
             throw new ApiException(404, "转码版尚未生成");
         }
@@ -216,7 +235,7 @@ public class MediaService {
         if (dot > 0) {
             baseName = baseName.substring(0, dot);
         }
-        writeStream(dekResolver.resolve(userId), file.getTranscodeKey(), file.getTranscodeNonce(),
+        writeStream(dek, file.getTranscodeKey(), file.getTranscodeNonce(),
                 file.getTranscodeSize(), baseName + "-transcoded.mp4", request, response, false);
     }
 

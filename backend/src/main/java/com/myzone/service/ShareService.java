@@ -20,10 +20,13 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 分享链接:创建(提取码/有效期)、管理、公开访问校验。
@@ -187,6 +190,88 @@ public class ShareService {
                 .orderByDesc(FileInfo::getIsFolder)
                 .orderByAsc(FileInfo::getName));
         return children.stream().map(f -> FileItem.from(f, null)).toList();
+    }
+
+    /** 收集分享范围内要打包的文件(文件夹分享默认整包;ids 必须都在分享范围内)。 */
+    public List<FileService.ZipEntry> collectShareZipEntries(Share share, List<Long> ids) {
+        FileInfo root = requireSharedFile(share);
+        List<FileService.ZipEntry> entries = new ArrayList<>();
+        Set<String> usedNames = new HashSet<>();
+        if (ids != null && !ids.isEmpty()) {
+            for (Long id : ids) {
+                FileInfo f = resolveSharedFile(share, id);
+                if (Boolean.TRUE.equals(f.getIsFolder())) {
+                    String prefix = relativePathWithin(share, root, f);
+                    collectShareFolder(share, f, prefix, entries, usedNames, root);
+                } else {
+                    addShareEntry(entries, usedNames, relativePathWithin(share, root, f), f);
+                }
+            }
+            return entries;
+        }
+        if (!Boolean.TRUE.equals(root.getIsFolder())) {
+            addShareEntry(entries, usedNames, root.getName(), root);
+            return entries;
+        }
+        collectShareFolder(share, root, root.getName(), entries, usedNames, root);
+        return entries;
+    }
+
+    private void collectShareFolder(Share share, FileInfo folder, String prefix,
+                                    List<FileService.ZipEntry> entries, Set<String> usedNames, FileInfo root) {
+        List<FileInfo> children = fileInfoMapper.selectList(new LambdaQueryWrapper<FileInfo>()
+                .eq(FileInfo::getUserId, share.getUserId())
+                .eq(FileInfo::getParentId, folder.getId())
+                .eq(FileInfo::getStatus, FileService.STATUS_NORMAL)
+                .orderByDesc(FileInfo::getIsFolder)
+                .orderByAsc(FileInfo::getName));
+        for (FileInfo child : children) {
+            String path = prefix + "/" + child.getName();
+            if (Boolean.TRUE.equals(child.getIsFolder())) {
+                collectShareFolder(share, child, path, entries, usedNames, root);
+            } else {
+                addShareEntry(entries, usedNames, path, child);
+            }
+        }
+    }
+
+    /** 分享根目录内的相对路径(如 电影/片段01.mp4)。 */
+    private String relativePathWithin(Share share, FileInfo root, FileInfo f) {
+        if (f.getId().equals(root.getId())) {
+            return f.getName();
+        }
+        java.util.Deque<String> names = new java.util.ArrayDeque<>();
+        Long cur = f.getParentId();
+        int depth = 0;
+        while (cur != null && depth++ < 100) {
+            if (cur.equals(root.getId())) {
+                break;
+            }
+            FileInfo parent = fileInfoMapper.selectById(cur);
+            if (parent == null) {
+                throw new ApiException(403, "该文件不在分享范围内");
+            }
+            names.push(parent.getName());
+            cur = parent.getParentId();
+        }
+        if (cur == null) {
+            throw new ApiException(403, "该文件不在分享范围内");
+        }
+        String prefix = String.join("/", names);
+        return prefix.isEmpty() ? f.getName() : prefix + "/" + f.getName();
+    }
+
+    private void addShareEntry(List<FileService.ZipEntry> entries, Set<String> usedNames, String path, FileInfo file) {
+        String unique = path;
+        int i = 1;
+        while (!usedNames.add(unique)) {
+            int dot = path.lastIndexOf('.');
+            unique = dot > 0 && dot > path.lastIndexOf('/')
+                    ? path.substring(0, dot) + " (" + i + ")" + path.substring(dot)
+                    : path + " (" + i + ")";
+            i++;
+        }
+        entries.add(new FileService.ZipEntry(unique, file));
     }
 
     public void addDownloadCount(Share share) {

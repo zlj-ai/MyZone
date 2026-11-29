@@ -45,9 +45,13 @@ public class FileController {
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "50") long size,
             @RequestParam(defaultValue = "name") String sortBy,
-            @RequestParam(defaultValue = "asc") String sortOrder) {
+            @RequestParam(defaultValue = "asc") String sortOrder,
+            @RequestParam(required = false) Long minSize,
+            @RequestParam(required = false) Long maxSize,
+            @RequestParam(required = false) Integer recentDays) {
         return ApiResponse.ok(fileService.list(SecurityUtils.currentUser().id(), parentId,
-                category, keyword, page, Math.min(size, 200), sortBy, sortOrder));
+                category, keyword, page, Math.min(size, 200), sortBy, sortOrder,
+                minSize, maxSize, recentDays));
     }
 
     @PostMapping("/folder")

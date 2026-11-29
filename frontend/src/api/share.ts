@@ -42,6 +42,11 @@ export const shareApi = {
     }),
   rawUrl: (token: string, st: string, id: number) =>
     `/api/public/share/${token}/raw?st=${encodeURIComponent(st)}&id=${id}`,
+  transcodeRawUrl: (token: string, st: string, id: number) =>
+    `/api/public/share/${token}/transcode-raw?st=${encodeURIComponent(st)}&id=${id}`,
+  zipUrl: (token: string, st: string, ids?: number[]) =>
+    `/api/public/share/${token}/zip?st=${encodeURIComponent(st)}` +
+    (ids && ids.length ? `&ids=${ids.join(',')}` : ''),
   downloadUrl: (token: string, st: string, id: number) =>
     `/api/public/share/${token}/download?st=${encodeURIComponent(st)}&id=${id}`,
   thumbUrl: (token: string, st: string, id: number) =>

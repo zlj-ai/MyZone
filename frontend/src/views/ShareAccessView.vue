@@ -17,6 +17,8 @@
       <template v-else-if="st">
         <div class="crumbs">
           <span class="crumb" @click="enter(current)">📦 {{ currentName }}</span>
+          <el-button v-if="currentIsFolder" link type="primary" size="small" style="margin-left: 10px"
+                     @click="downloadAllZip">⬇ 整包下载(zip)</el-button>
         </div>
         <el-table :data="children" size="small" v-if="children.length">
           <el-table-column label="名称">
@@ -89,6 +91,7 @@ const code = ref('')
 const st = ref('')
 const current = ref<number | null>(null)
 const currentName = ref('')
+const currentIsFolder = ref(false)
 const children = ref<any[]>([])
 
 const videoDlg = reactive({ visible: false, name: '', url: '' })
@@ -118,12 +121,14 @@ async function verify() {
   st.value = data.st
   currentName.value = data.name
   current.value = null
+  currentIsFolder.value = data.isFolder
   if (data.isFolder) {
     children.value = data.items
   } else {
     children.value = [{
       id: 0, name: data.name, isFolder: false, size: data.size,
-      category: data.category, hasThumb: false, mime: null
+      category: data.category, hasThumb: false, mime: null,
+      playable: null, transcodeStatus: null
     }]
   }
 }
@@ -136,7 +141,12 @@ async function enter(folder: any) {
   const items = await shareApi.children(token, st.value, folder.id || null)
   current.value = folder.id || null
   currentName.value = folder.name
+  currentIsFolder.value = true
   children.value = items
+}
+
+function downloadAllZip() {
+  window.open(shareApi.zipUrl(token, st.value), '_blank')
 }
 
 function preview(item: any) {
@@ -146,6 +156,17 @@ function preview(item: any) {
     viewer.index = Math.max(0, images.findIndex((i) => i.id === item.id))
     viewer.visible = true
   } else if (isVideo(item)) {
+    // 有转码版 → 播转码版;编码不可播 → 提示下载
+    if (item.transcodeStatus === 3) {
+      videoDlg.name = item.name + '(转码版)'
+      videoDlg.url = shareApi.transcodeRawUrl(token, st.value, shareIdOf(item))
+      videoDlg.visible = true
+      return
+    }
+    if (item.playable === false) {
+      ElMessage.warning('该视频编码浏览器无法播放,请下载后观看')
+      return
+    }
     videoDlg.name = item.name
     videoDlg.url = shareApi.rawUrl(token, st.value, shareIdOf(item))
     videoDlg.visible = true

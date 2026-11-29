@@ -10,6 +10,7 @@ import com.myzone.entity.FileInfo;
 import com.myzone.entity.Share;
 import com.myzone.security.JwtService;
 import com.myzone.security.SecurityUtils;
+import com.myzone.service.FileService;
 import com.myzone.service.MediaService;
 import com.myzone.service.ShareService;
 import io.jsonwebtoken.Claims;
@@ -114,6 +115,30 @@ public class ShareController {
                       HttpServletResponse response) {
         ResolvedShare ctx = resolve(token, st, id);
         mediaService.writeShareThumb(ctx.dek, ctx.file, response);
+    }
+
+    @GetMapping("/public/share/{token}/transcode-raw")
+    public void transcodeRaw(@PathVariable String token, @RequestParam String st,
+                             @RequestParam(required = false) Long id,
+                             HttpServletRequest request, HttpServletResponse response) {
+        ResolvedShare ctx = resolve(token, st, id);
+        mediaService.writeShareTranscode(ctx.dek, ctx.file, request, response);
+    }
+
+    /** 分享打包下载:ids 为空时打包整个分享(文件夹递归)。 */
+    @GetMapping("/public/share/{token}/zip")
+    public void zip(@PathVariable String token, @RequestParam String st,
+                    @RequestParam(required = false) List<Long> ids,
+                    HttpServletResponse response) {
+        Claims claims = jwtService.parse(st, JwtService.TYPE_SHARE);
+        long shareId = Long.parseLong(claims.getSubject());
+        Share share = shareService.requireActiveShare(token);
+        if (share.getId() != shareId) {
+            throw new ApiException(401, "访问令牌与分享不匹配");
+        }
+        List<FileService.ZipEntry> entries = shareService.collectShareZipEntries(share, ids);
+        shareService.addDownloadCount(share);
+        mediaService.writeShareZip(shareService.ownerDek(share), entries, response);
     }
 
     private record ResolvedShare(Share share, FileInfo file, SecretKey dek) {

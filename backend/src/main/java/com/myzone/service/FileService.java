@@ -45,10 +45,20 @@ public class FileService {
     // ---------- 查询 ----------
 
     public PageResult<FileItem> list(long userId, Long parentId, String category, String keyword,
-                                     long page, long size, String sortBy, String sortOrder) {
+                                     long page, long size, String sortBy, String sortOrder,
+                                     Long minSize, Long maxSize, Integer recentDays) {
         LambdaQueryWrapper<FileInfo> qw = new LambdaQueryWrapper<FileInfo>()
                 .eq(FileInfo::getUserId, userId)
                 .eq(FileInfo::getStatus, STATUS_NORMAL);
+        if (minSize != null) {
+            qw.gt(FileInfo::getSize, minSize);
+        }
+        if (maxSize != null) {
+            qw.lt(FileInfo::getSize, maxSize);
+        }
+        if (recentDays != null && recentDays > 0) {
+            qw.ge(FileInfo::getCreatedAt, LocalDateTime.now().minusDays(recentDays));
+        }
         boolean searching = StringUtils.hasText(keyword);
         if (searching) {
             qw.like(FileInfo::getName, keyword.trim());
