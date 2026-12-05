@@ -45,3 +45,14 @@ export function isPdf(item: { mime: string | null }): boolean {
 export function isText(item: { mime: string | null }): boolean {
   return !!item.mime && (item.mime.startsWith('text/') || ['application/json', 'application/xml'].includes(item.mime))
 }
+
+/** 支持在线预览的 Office 文档(按扩展名判断;旧版 .doc/.xls/.ppt 与 .pptx 仅支持下载) */
+export function isOfficeDoc(item: { name: string; isFolder?: boolean }): boolean {
+  if (item.isFolder) return false
+  const ext = item.name.split('.').pop()?.toLowerCase() ?? ''
+  return ext === 'docx' || ext === 'xlsx'
+}
+
+export function officeKind(name: string): 'docx' | 'xlsx' {
+  return name.split('.').pop()?.toLowerCase() === 'xlsx' ? 'xlsx' : 'docx'
+}

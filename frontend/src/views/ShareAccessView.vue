@@ -108,6 +108,11 @@
     <el-dialog v-model="textDlg.visible" :title="textDlg.name" width="820px" destroy-on-close top="5vh">
       <pre class="text-pre">{{ textDlg.content }}</pre>
     </el-dialog>
+    <!-- Office 文档在线预览(docx / xlsx) -->
+    <el-dialog v-model="officeDlg.visible" :title="officeDlg.name" width="960px" destroy-on-close top="4vh">
+      <OfficePreview v-if="officeDlg.visible" :kind="officeDlg.kind" :url="officeDlg.url"
+                     :download-url="officeDlg.downloadUrl" />
+    </el-dialog>
   </div>
 </template>
 
@@ -116,9 +121,12 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Key, Loading, Download } from '@element-plus/icons-vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
+import OfficePreview from '../components/OfficePreview.vue'
 import { shareApi } from '../api/share'
 import type { ShareAccessInfo } from '../api/share'
-import { formatSize, categoryIcon, isImage, isVideo, isAudio, isPdf, isText } from '../utils/format'
+import {
+  formatSize, categoryIcon, isImage, isVideo, isAudio, isPdf, isText, isOfficeDoc, officeKind
+} from '../utils/format'
 
 const route = useRoute()
 const token = route.params.token as string
@@ -142,6 +150,9 @@ const videoDlg = reactive({ visible: false, name: '', url: '' })
 const audioDlg = reactive({ visible: false, name: '', url: '' })
 const pdfDlg = reactive({ visible: false, name: '', url: '' })
 const textDlg = reactive({ visible: false, name: '', content: '' })
+const officeDlg = reactive({
+  visible: false, name: '', kind: 'docx' as 'docx' | 'xlsx', url: '', downloadUrl: ''
+})
 const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
 
 /** 单文件分享时 children 里唯一的伪条目(id=0) */
@@ -222,7 +233,7 @@ function downloadFolderZip() {
 }
 
 function previewable(item: any): boolean {
-  return isImage(item) || isVideo(item) || isAudio(item) || isPdf(item) || isText(item)
+  return isImage(item) || isVideo(item) || isAudio(item) || isPdf(item) || isText(item) || isOfficeDoc(item)
 }
 
 function preview(item: any) {
@@ -254,6 +265,12 @@ function preview(item: any) {
     pdfDlg.name = item.name
     pdfDlg.url = shareApi.rawUrl(token, st.value, shareIdOf(item))
     pdfDlg.visible = true
+  } else if (isOfficeDoc(item)) {
+    officeDlg.name = item.name
+    officeDlg.kind = officeKind(item.name)
+    officeDlg.url = shareApi.rawUrl(token, st.value, shareIdOf(item))
+    officeDlg.downloadUrl = shareApi.downloadUrl(token, st.value, shareIdOf(item) ?? -1)
+    officeDlg.visible = true
   } else if (isText(item)) {
     fetch(shareApi.rawUrl(token, st.value, shareIdOf(item)))
       .then((r) => r.text())

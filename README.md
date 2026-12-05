@@ -67,6 +67,8 @@ docker compose up -d --build
 | `MYZONE_PORT` | Web 对外端口 | 默认 80 |
 | `MYZONE_FFMPEG_PATH` | ffmpeg 路径(可选) | 未安装则视频缩略图自动降级 |
 | `MYZONE_TZ` | 时区(页面显示的时间、定时任务触发时刻) | 默认 `Asia/Shanghai` |
+| `MYZONE_TRASH_RETENTION_DAYS` | 回收站保留天数,过期自动清理 | 默认 30,`0` 关闭 |
+| `MYZONE_UPLOAD_STALE_HOURS` | 未完成上传任务的无进展清理时限(小时) | 默认 24,`0` 关闭 |
 
 密钥生成命令(或直接用 `scripts/gen-env.sh` 一键完成):
 
@@ -75,6 +77,19 @@ openssl rand -base64 18   # MySQL / MinIO 密码
 openssl rand -hex 32      # JWT 签名密钥
 openssl rand -base64 32   # 根加密密钥(MYZONE_MASTER_KEY)
 ```
+
+### 从 v1.6 及更早版本升级:时间戳迁移(重要)
+
+v1.7 之前容器时区为 UTC,数据库里写入的时间比本地时间慢 `MYZONE_TZ` 与 UTC 的时差(东八区为 8 小时)。
+升级后新记录按本地时间写入,旧记录仍是 UTC 时间。首次升级到 v1.7 后执行一次迁移脚本,把旧记录统一到本地时间:
+
+```bash
+bash scripts/migrate-utc-timestamps.sh           # 预览各表受影响的记录数
+bash scripts/migrate-utc-timestamps.sh --apply   # 执行;原值自动备份到 data/timestamp-backup/
+```
+
+`--boundary` 为升级到 v1.7 的时刻(本地时间),`--hours` 为时差;脚本按行判断:创建于切换时刻之前的记录整体前移。
+**每个环境只能执行一次**,重复执行会把旧记录再前移一次。全新部署无需执行。
 
 ### ⚠️ 备份与安全须知(重要)
 

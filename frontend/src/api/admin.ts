@@ -20,6 +20,14 @@ export interface HashBackfillStatus {
   finishedAt: string | null
 }
 
+/** 未完成上传任务统计 */
+export interface UploadTaskStats {
+  pending: number
+  stale: number
+  staleHours: number
+  removed?: number
+}
+
 export const adminApi = {
   users: (page: number, size: number, keyword: string) =>
     http.get<unknown, PageResult<UserInfo>>('/admin/users', {
@@ -36,5 +44,9 @@ export const adminApi = {
   hashBackfillStatus: () =>
     http.get<unknown, HashBackfillStatus>('/admin/maintenance/hash-backfill'),
   runHashBackfill: () =>
-    http.post<unknown, HashBackfillStatus>('/admin/maintenance/hash-backfill/run')
+    http.post<unknown, HashBackfillStatus>('/admin/maintenance/hash-backfill/run'),
+  uploadTaskStats: () =>
+    http.get<unknown, UploadTaskStats>('/admin/maintenance/upload-tasks'),
+  purgeUploadTasks: () =>
+    http.post<unknown, UploadTaskStats>('/admin/maintenance/upload-tasks/purge')
 }

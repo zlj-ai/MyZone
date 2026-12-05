@@ -30,6 +30,8 @@ public class AppProperties {
     @Data
     public static class Upload {
         private long chunkSize = 8 * 1024 * 1024;
+        /** 未完成的上传任务超过多少小时无进展后自动清理(分片与任务记录);0 = 关闭 */
+        private int staleHours = 24;
     }
 
     @Data

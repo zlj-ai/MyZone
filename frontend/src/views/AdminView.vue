@@ -121,6 +121,22 @@
             <template v-if="backfill.finishedAt">上次完成:{{ formatDate(backfill.finishedAt) }}。</template>
           </div>
         </template>
+        <el-divider style="margin: 14px 0" />
+        <div class="maint-row">
+          <el-tag :type="uploadTasks && uploadTasks.stale > 0 ? 'warning' : 'success'" size="small">
+            未完成上传任务
+          </el-tag>
+          <span class="muted" v-if="uploadTasks">
+            上传中 {{ uploadTasks.pending }} 个
+            <template v-if="uploadTasks.staleHours > 0">
+              ,其中超过 {{ uploadTasks.staleHours }} 小时无进展 {{ uploadTasks.stale }} 个(每天 03:30 自动清理)
+            </template>
+            <template v-else>(自动清理已关闭)</template>
+          </span>
+          <el-button type="warning" size="small" plain :disabled="!uploadTasks || uploadTasks.stale === 0"
+                     @click="purgeUploadTasks">清理超时任务</el-button>
+        </div>
+        <div class="muted small">半途而废的上传会留下暂存分片与任务记录,超过时限后自动删除以免占用存储空间。</div>
       </div>
     </main>
   </div>
@@ -130,7 +146,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminApi } from '../api/admin'
-import type { HashBackfillStatus } from '../api/admin'
+import type { HashBackfillStatus, UploadTaskStats } from '../api/admin'
 import type { InviteCode, UserInfo } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { formatDate, formatSize } from '../utils/format'
@@ -153,6 +169,7 @@ onMounted(() => {
     stats.value = s
   })
   loadBackfill()
+  loadUploadTasks()
 })
 
 onBeforeUnmount(() => {
@@ -197,6 +214,21 @@ async function loadBackfill() {
 async function runBackfill() {
   await adminApi.runHashBackfill()
   await loadBackfill()
+}
+
+// ---------- 系统维护:未完成上传任务 ----------
+const uploadTasks = ref<UploadTaskStats | null>(null)
+
+async function loadUploadTasks() {
+  try {
+    uploadTasks.value = await adminApi.uploadTaskStats()
+  } catch { /* ignore */ }
+}
+
+async function purgeUploadTasks() {
+  const r = await adminApi.purgeUploadTasks()
+  uploadTasks.value = r
+  ElMessage.success(`已清理 ${r.removed ?? 0} 个超时任务`)
 }
 
 async function loadUsers() {

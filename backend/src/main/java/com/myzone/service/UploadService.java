@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -232,12 +233,51 @@ public class UploadService {
 
     public void cancel(long userId, String uploadId) {
         UploadTask task = requireTask(userId, uploadId);
+        discard(task);
+    }
+
+    // ---------- 维护:未完成任务清理 ----------
+
+    /** 未完成的上传任务统计:pending=上传中,stale=其中超过清理时限无进展的。 */
+    public Map<String, Object> pendingStats() {
+        int hours = properties.getUpload().getStaleHours();
+        long pending = taskMapper.selectCount(new LambdaQueryWrapper<UploadTask>()
+                .eq(UploadTask::getStatus, 0));
+        // 功能关闭(时限 <= 0)时不统计超时
+        long stale = hours <= 0 ? 0 : taskMapper.selectCount(new LambdaQueryWrapper<UploadTask>()
+                .eq(UploadTask::getStatus, 0)
+                .lt(UploadTask::getUpdatedAt, LocalDateTime.now().minusHours(hours)));
+        return Map.<String, Object>of("pending", pending, "stale", stale, "staleHours", hours);
+    }
+
+    /** 清理超过清理时限无进展的上传任务(分片 + 任务记录),返回清理条数。 */
+    public int purgeStale() {
+        int hours = properties.getUpload().getStaleHours();
+        if (hours <= 0) {
+            return 0;
+        }
+        List<UploadTask> stale = taskMapper.selectList(new LambdaQueryWrapper<UploadTask>()
+                .eq(UploadTask::getStatus, 0)
+                .lt(UploadTask::getUpdatedAt, LocalDateTime.now().minusHours(hours)));
+        for (UploadTask task : stale) {
+            try {
+                discard(task);
+            } catch (Exception e) {
+                log.warn("清理过期上传任务失败 id={} file={}: {}", task.getId(), task.getName(), e.toString());
+            }
+        }
+        return stale.size();
+    }
+
+    /** 删除任务的全部暂存分片与任务记录(未上传的分片不存在,删除时忽略即可)。 */
+    private void discard(UploadTask task) {
         List<String> partKeys = new ArrayList<>();
-        for (int i = 0; i < task.getTotalChunks(); i++) {
+        int chunks = task.getTotalChunks() == null ? 0 : task.getTotalChunks();
+        for (int i = 0; i < chunks; i++) {
             partKeys.add(task.getObjectKey() + ".part-" + i);
         }
         storage.deleteBatch(properties.getMinio().getBucketParts(), partKeys);
-        taskMapper.deleteById(uploadId);
+        taskMapper.deleteById(task.getId());
     }
 
     // ---------- 秒传(同用户内容去重) ----------

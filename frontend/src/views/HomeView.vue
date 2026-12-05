@@ -326,6 +326,11 @@
     <el-dialog v-model="pdfDlg.visible" :title="pdfDlg.name" width="900px" destroy-on-close top="4vh">
       <iframe v-if="pdfDlg.visible" :src="pdfDlg.url" style="width: 100%; height: 74vh; border: none; border-radius: 6px" />
     </el-dialog>
+    <!-- Office 文档在线预览(docx / xlsx) -->
+    <el-dialog v-model="officeDlg.visible" :title="officeDlg.name" width="960px" destroy-on-close top="4vh">
+      <OfficePreview v-if="officeDlg.visible" :kind="officeDlg.kind" :url="officeDlg.url"
+                     :download-url="officeDlg.downloadUrl" />
+    </el-dialog>
 
     <!-- 文本预览 / 在线编辑 -->
     <el-dialog v-model="textDlg.visible" :title="textDlg.name" width="820px" destroy-on-close top="5vh">
@@ -470,11 +475,15 @@ import type { MyInvite } from '../api/invite'
 import type { FileItem, ShareItem, ShareStats, StorageSummary, Breadcrumb } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { useUploadStore } from '../stores/upload'
-import { formatSize, formatDate, categoryIcon, isImage, isVideo, isAudio, isPdf, isText } from '../utils/format'
+import {
+  formatSize, formatDate, categoryIcon, isImage, isVideo, isAudio, isPdf, isText,
+  isOfficeDoc, officeKind
+} from '../utils/format'
 import { toggleDark } from '../utils/theme'
 import MoveDialog from '../components/MoveDialog.vue'
 import ShareDialog from '../components/ShareDialog.vue'
 import UploadManager from '../components/UploadManager.vue'
+import OfficePreview from '../components/OfficePreview.vue'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -516,6 +525,9 @@ const fileInput = ref()
 const videoDlg = reactive({ visible: false, name: '', url: '' })
 const audioDlg = reactive({ visible: false, name: '', url: '' })
 const pdfDlg = reactive({ visible: false, name: '', url: '' })
+const officeDlg = reactive({
+  visible: false, name: '', kind: 'docx' as 'docx' | 'xlsx', url: '', downloadUrl: ''
+})
 const textDlg = reactive({ visible: false, name: '', content: '', fileId: 0, editing: false, editContent: '', saving: false })
 const pwdDlg = reactive({ visible: false, old: '', next: '', confirm: '', saving: false })
 const transDlg = reactive({
@@ -739,6 +751,12 @@ function openItem(item: FileItem) {
     pdfDlg.name = item.name
     pdfDlg.url = fileApi.rawUrl(item.id)
     pdfDlg.visible = true
+  } else if (isOfficeDoc(item)) {
+    officeDlg.name = item.name
+    officeDlg.kind = officeKind(item.name)
+    officeDlg.url = fileApi.rawUrl(item.id)
+    officeDlg.downloadUrl = fileApi.downloadUrl(item.id)
+    officeDlg.visible = true
   } else if (isText(item)) {
     fileApi.textContent(item.id).then((text) => {
       textDlg.name = item.name
