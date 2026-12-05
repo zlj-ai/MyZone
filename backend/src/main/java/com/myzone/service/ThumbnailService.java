@@ -57,6 +57,11 @@ public class ThumbnailService {
         processFile(fileId, true);
     }
 
+    /** 在调用线程同步执行(供哈希补算等维护任务逐个处理)。 */
+    public void processSync(long fileId) {
+        processFile(fileId, false);
+    }
+
     /** 预览请求触发惰性生成;返回当前是否已有缩略图。 */
     public boolean ensureThumb(long fileId) {
         FileInfo file = fileMapper.selectById(fileId);

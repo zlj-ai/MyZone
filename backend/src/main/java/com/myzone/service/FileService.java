@@ -1,6 +1,7 @@
 package com.myzone.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.myzone.common.ApiException;
 import com.myzone.common.PageResult;
@@ -199,10 +200,11 @@ public class FileService {
         }
         LocalDateTime now = LocalDateTime.now();
         for (Long id : idSet) {
-            FileInfo f = fileMapper.selectById(id);
-            f.setParentId(targetParentId);
-            f.setUpdatedAt(now);
-            fileMapper.updateById(f);
+            // updateById 会忽略 null 字段:移到根目录(parent_id = NULL)必须显式写入
+            fileMapper.update(null, new LambdaUpdateWrapper<FileInfo>()
+                    .eq(FileInfo::getId, id)
+                    .set(FileInfo::getParentId, targetParentId)
+                    .set(FileInfo::getUpdatedAt, now));
         }
     }
 
@@ -254,12 +256,21 @@ public class FileService {
         f.setSha256(sha256);
         f.setUpdatedAt(LocalDateTime.now());
         // 旧缩略图不再匹配新内容,清除
+        boolean thumbCleared = false;
         if (f.getThumbKey() != null) {
             storage.deleteBatch(properties.getMinio().getBucketThumbs(), java.util.List.of(f.getThumbKey()));
             f.setThumbKey(null);
             f.setThumbSize(null);
+            thumbCleared = true;
         }
         fileMapper.updateById(f);
+        if (thumbCleared) {
+            // 同上:置 NULL 需显式写入,否则库里仍指向已删除的缩略图对象
+            fileMapper.update(null, new LambdaUpdateWrapper<FileInfo>()
+                    .eq(FileInfo::getId, id)
+                    .set(FileInfo::getThumbKey, null)
+                    .set(FileInfo::getThumbSize, null));
+        }
         userMapper.addUsedBytes(userId, plain.length - oldSize);
         return FileItem.from(f, null);
     }
@@ -310,10 +321,13 @@ public class FileService {
         }
         LocalDateTime now = LocalDateTime.now();
         f.setStatus(STATUS_NORMAL);
-        f.setParentId(parentId);
-        f.setDeletedAt(null);
         f.setUpdatedAt(now);
         fileMapper.updateById(f);
+        // parent_id / deleted_at 可能需要写成 NULL(回到根目录、清除删除时间),显式写入
+        fileMapper.update(null, new LambdaUpdateWrapper<FileInfo>()
+                .eq(FileInfo::getId, id)
+                .set(FileInfo::getParentId, parentId)
+                .set(FileInfo::getDeletedAt, null));
         if (Boolean.TRUE.equals(f.getIsFolder())) {
             markSubtreeStatus(userId, f.getId(), STATUS_NORMAL, now);
         }

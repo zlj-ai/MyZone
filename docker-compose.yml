@@ -8,6 +8,7 @@ services:
       MYSQL_DATABASE: myzone
       MYSQL_USER: myzone
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: ${MYZONE_TZ:-Asia/Shanghai}
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -55,6 +56,8 @@ services:
       MYZONE_MASTER_KEY: ${MYZONE_MASTER_KEY}
       MYZONE_DATA_DIR: /data
       MYZONE_FFMPEG_PATH: ${MYZONE_FFMPEG_PATH:-ffmpeg}
+      # 时区:决定页面显示的时间与定时任务触发时刻(与 mysql 保持一致)
+      TZ: ${MYZONE_TZ:-Asia/Shanghai}
     volumes:
       - app-data:/data
     depends_on:

@@ -66,6 +66,7 @@ docker compose up -d --build
 | `MYZONE_MASTER_KEY` | 根加密密钥(KEK) | **32 字节的 base64**;留空则首次启动自动生成 |
 | `MYZONE_PORT` | Web 对外端口 | 默认 80 |
 | `MYZONE_FFMPEG_PATH` | ffmpeg 路径(可选) | 未安装则视频缩略图自动降级 |
+| `MYZONE_TZ` | 时区(页面显示的时间、定时任务触发时刻) | 默认 `Asia/Shanghai` |
 
 密钥生成命令(或直接用 `scripts/gen-env.sh` 一键完成):
 

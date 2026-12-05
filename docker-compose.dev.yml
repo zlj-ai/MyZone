@@ -10,6 +10,7 @@ services:
       MYSQL_DATABASE: myzone
       MYSQL_USER: myzone
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: ${MYZONE_TZ:-Asia/Shanghai}
     ports:
       - "3306:3306"
     volumes:

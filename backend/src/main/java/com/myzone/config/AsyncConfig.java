@@ -34,4 +34,16 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    /** 维护任务专用单线程池:旧文件哈希补算等低优先级批处理,不与上传收尾/转码争抢线程。 */
+    @Bean("maintenanceExecutor")
+    public ThreadPoolTaskExecutor maintenanceExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(4);
+        executor.setThreadNamePrefix("myzone-maint-");
+        executor.initialize();
+        return executor;
+    }
 }

@@ -97,17 +97,43 @@
           </el-table>
         </div>
       </div>
+
+      <!-- 系统维护 -->
+      <div class="page-card maint-card">
+        <div class="card-head">
+          <b>🛠 系统维护</b>
+          <el-button type="primary" size="small" plain :loading="backfill?.running"
+                     :disabled="backfill?.running || !backfill || backfill.pending === 0" @click="runBackfill">
+            立即补算
+          </el-button>
+        </div>
+        <template v-if="backfill">
+          <div class="maint-row">
+            <el-tag :type="backfillState.type" size="small">{{ backfillState.text }}</el-tag>
+            <span class="muted">
+              待补算 {{ backfill.pending }} 个 · 本次已处理 {{ backfill.processed }} 个
+              <template v-if="backfill.failed"> · 失败 {{ backfill.failed }} 个</template>
+            </span>
+          </div>
+          <el-progress v-if="backfill.running" :percentage="backfillPercent" :stroke-width="8" />
+          <div class="muted small">
+            为早期缺少 SHA-256 的文件补算哈希,使其可参与秒传与重复文件检测;服务每次启动 30 秒后也会自动执行。
+            <template v-if="backfill.finishedAt">上次完成:{{ formatDate(backfill.finishedAt) }}。</template>
+          </div>
+        </template>
+      </div>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminApi } from '../api/admin'
+import type { HashBackfillStatus } from '../api/admin'
 import type { InviteCode, UserInfo } from '../types'
 import { useAuthStore } from '../stores/auth'
-import { formatSize } from '../utils/format'
+import { formatDate, formatSize } from '../utils/format'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -126,7 +152,52 @@ onMounted(() => {
   adminApi.stats().then((s) => {
     stats.value = s
   })
+  loadBackfill()
 })
+
+onBeforeUnmount(() => {
+  if (backfillTimer) {
+    clearInterval(backfillTimer)
+  }
+})
+
+// ---------- 系统维护:旧文件哈希补算 ----------
+const backfill = ref<HashBackfillStatus | null>(null)
+let backfillTimer = 0
+
+const backfillState = computed(() => {
+  if (!backfill.value) return { type: 'info' as const, text: '加载中' }
+  if (backfill.value.running) return { type: 'primary' as const, text: '补算中' }
+  if (backfill.value.pending > 0) return { type: 'warning' as const, text: '有待补算文件' }
+  return { type: 'success' as const, text: '全部完成' }
+})
+
+const backfillPercent = computed(() => {
+  const b = backfill.value
+  if (!b) return 0
+  const total = b.processed + b.pending + b.failed
+  return total > 0 ? Math.round(((b.processed + b.failed) / total) * 100) : 100
+})
+
+async function loadBackfill() {
+  try {
+    backfill.value = await adminApi.hashBackfillStatus()
+  } catch {
+    return
+  }
+  // 运行中每 2 秒刷新,结束后停止
+  if (backfill.value.running && !backfillTimer) {
+    backfillTimer = window.setInterval(loadBackfill, 2000)
+  } else if (!backfill.value.running && backfillTimer) {
+    clearInterval(backfillTimer)
+    backfillTimer = 0
+  }
+}
+
+async function runBackfill() {
+  await adminApi.runHashBackfill()
+  await loadBackfill()
+}
 
 async function loadUsers() {
   const r = await adminApi.users(1, 100, keyword.value)
@@ -227,6 +298,10 @@ function logout() {
 .card .num { font-size: 26px; font-weight: 700; }
 .cols { display: flex; gap: 14px; align-items: flex-start; }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.maint-card { margin-top: 14px; }
+.maint-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.maint-card .el-progress { margin-bottom: 10px; }
+.small { font-size: 12px; }
 @media (max-width: 768px) {
   .cols { flex-direction: column; }
   .cards { flex-wrap: wrap; }

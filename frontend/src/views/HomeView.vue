@@ -29,12 +29,25 @@
           已用 {{ formatSize(summary.usedBytes) }} / {{ formatSize(summary.quotaBytes) }}
         </div>
         <el-progress :percentage="percent" :stroke-width="8" style="margin-top:6px" />
+        <!-- 存储分布:按类别占比 -->
+        <template v-if="dist.length">
+          <div class="dist-bar">
+            <span v-for="d in dist" :key="d.key" :style="{ flexGrow: d.size, background: d.color }"
+                  :title="`${d.label} ${formatSize(d.size)}(${d.pct}%)`"></span>
+          </div>
+          <div class="dist-legend">
+            <span v-for="d in dist" :key="d.key" :title="formatSize(d.size)">
+              <i :style="{ background: d.color }"></i>{{ d.label }}
+            </span>
+          </div>
+        </template>
       </div>
     </aside>
 
     <!-- 主区域 -->
     <main class="main" @dragover.prevent="dragging = true" @dragleave="dragging = false"
-          @drop.prevent="onDrop" :class="{ 'drop-zone-active': dragging }">
+          @drop.prevent="onDrop" :class="{ 'drop-zone-active': dragging }"
+          @contextmenu="openCtx($event, null)" @scroll="ctx.visible = false">
       <header class="topbar">
         <el-button class="menu-btn" :icon="Fold" circle @click="sidebarOpen = !sidebarOpen" />
         <div class="crumbs" v-if="section !== 'trash' && section !== 'shares'">
@@ -111,6 +124,7 @@
         <el-button size="small" @click="batchZip">打包下载</el-button>
         <el-button size="small" type="danger" @click="batchDelete">删除</el-button>
         <el-button size="small" link @click="selection.clear()">取消选择</el-button>
+        <span class="kbd-hint">Ctrl+A 全选 · Delete 删除 · Esc 取消选择</span>
       </div>
       <div class="batch-bar" v-else-if="section === 'trash' && selection.size > 0">
         已选 {{ selection.size }} 项
@@ -140,7 +154,8 @@
       <!-- 网格视图 -->
       <div v-else-if="viewMode === 'grid' && isFileSection" class="file-grid">
         <div v-for="item in items" :key="item.id" class="file-card"
-             :class="{ selected: selection.has(item.id) }" @click="openItem(item)">
+             :class="{ selected: selection.has(item.id) }" @click="openItem(item)"
+             @contextmenu.prevent.stop="openCtx($event, item)">
           <el-checkbox class="check" :model-value="selection.has(item.id)" @click.stop
                        @change="toggleSelect(item.id)" />
           <div class="more" @click.stop>
@@ -234,7 +249,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in items" :key="item.id">
+            <tr v-for="item in items" :key="item.id" @contextmenu.prevent.stop="openCtx($event, item)">
               <td>
                 <el-checkbox :model-value="selection.has(item.id)" @change="toggleSelect(item.id)" />
               </td>
@@ -417,6 +432,20 @@
     <el-image-viewer v-if="viewer.visible" :url-list="viewer.urls" :initial-index="viewer.index"
                      @close="viewer.visible = false" />
 
+    <!-- 右键菜单 -->
+    <Teleport to="body">
+      <Transition name="ctx">
+        <div v-if="ctx.visible" ref="ctxRef" class="ctx-menu"
+             :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }" @contextmenu.prevent @click.stop>
+          <div v-for="a in ctxActions" :key="a.key" class="ctx-item" :class="{ danger: a.danger, divided: a.divided }"
+               @click="ctxDo(a.key)">
+            <el-icon :size="15"><component :is="a.icon" /></el-icon>
+            <span>{{ a.label }}</span>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <MoveDialog ref="moveDialog" />
     <ShareDialog ref="shareDialog" />
     <UploadManager />
@@ -425,9 +454,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, FolderAdd, Upload, CaretTop, CaretBottom, Fold, Delete, Loading as LoadingIcon } from '@element-plus/icons-vue'
+import type { Component } from 'vue'
+import {
+  Search, FolderAdd, Upload, CaretTop, CaretBottom, Fold, Delete, Loading as LoadingIcon,
+  View, Download, Share, InfoFilled, EditPen, RefreshLeft, Refresh
+} from '@element-plus/icons-vue'
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
 import type { ShareFilter } from '../api/share'
@@ -508,6 +541,28 @@ const percent = computed(() => {
   if (!summary.value || !summary.value.quotaBytes) return 0
   return Math.min(100, Math.round((summary.value.usedBytes / summary.value.quotaBytes) * 100))
 })
+
+const CATEGORY_META: Record<string, { label: string; color: string }> = {
+  IMAGE: { label: '图片', color: '#409eff' },
+  VIDEO: { label: '视频', color: '#9b6bff' },
+  AUDIO: { label: '音频', color: '#36cfc9' },
+  DOCUMENT: { label: '文档', color: '#e6a23c' },
+  OTHER: { label: '其他', color: '#909399' }
+}
+/** 侧边栏存储分布:按类别占用占比(仅列出有占用的类别) */
+const dist = computed(() => {
+  const s = summary.value
+  if (!s || !s.categorySize || s.usedBytes <= 0) return []
+  return Object.entries(s.categorySize)
+    .filter(([, size]) => size > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, size]) => ({
+      key, size,
+      label: CATEGORY_META[key]?.label || key,
+      color: CATEGORY_META[key]?.color || '#909399',
+      pct: Math.min(100, Math.round((size / s.usedBytes) * 100))
+    }))
+})
 const emptyText = computed(() => {
   if (section.value === 'trash') return '回收站是空的'
   if (section.value === 'shares') {
@@ -527,6 +582,15 @@ onMounted(async () => {
     refreshSummary()
     load()
   })
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('click', closeCtx)
+  window.addEventListener('resize', closeCtx)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('click', closeCtx)
+  window.removeEventListener('resize', closeCtx)
 })
 
 async function refreshSummary() {
@@ -542,6 +606,7 @@ async function switchSection(sec: Section) {
   keyword.value = ''
   page.value = 1
   selection.clear()
+  ctx.visible = false
   breadcrumbs.value = [{ id: null, name: '全部文件' }]
   if (sec === 'all') {
     viewMode.value = 'grid'
@@ -737,6 +802,130 @@ async function batchPurge() {
   ElMessage.success('已彻底删除')
   load()
   refreshSummary()
+}
+
+// ---------- 右键菜单 ----------
+
+type CtxAction = { key: string; label: string; icon: Component; danger?: boolean; divided?: boolean }
+
+const ctx = reactive({ visible: false, x: 0, y: 0, item: null as FileItem | null })
+const ctxRef = ref<HTMLElement>()
+
+const ctxActions = computed<CtxAction[]>(() => {
+  const item = ctx.item
+  if (!item) {
+    // 空白处:文件区提供上传/新建,其余仅刷新
+    const acts: CtxAction[] = []
+    if (isFileSection.value) {
+      acts.push({ key: 'bg-upload', label: '上传文件', icon: Upload })
+      acts.push({ key: 'bg-mkdir', label: '新建文件夹', icon: FolderAdd })
+    }
+    acts.push({ key: 'bg-refresh', label: '刷新', icon: Refresh })
+    if (section.value === 'trash' && items.value.length) {
+      acts.push({ key: 'bg-empty', label: '清空回收站', icon: Delete, danger: true, divided: true })
+    }
+    return acts
+  }
+  if (section.value === 'trash') {
+    return [
+      { key: 'restore', label: '还原', icon: RefreshLeft },
+      { key: 'purge', label: '彻底删除', icon: Delete, danger: true }
+    ]
+  }
+  const acts: CtxAction[] = [{ key: 'open', label: item.isFolder ? '打开' : '预览', icon: View }]
+  if (!item.isFolder) {
+    acts.push({ key: 'download', label: '下载', icon: Download })
+    acts.push({ key: 'share', label: '分享', icon: Share })
+  }
+  acts.push({ key: 'detail', label: '详情', icon: InfoFilled })
+  acts.push({ key: 'rename', label: '重命名', icon: EditPen })
+  acts.push({ key: 'move', label: '移动到…', icon: FolderAdd })
+  acts.push({ key: 'delete', label: '删除', icon: Delete, danger: true, divided: true })
+  return acts
+})
+
+function closeCtx() {
+  ctx.visible = false
+}
+
+/** item 为 null 表示空白处菜单;输入框/弹层内的右键保留浏览器原生菜单。 */
+async function openCtx(e: MouseEvent, item: FileItem | null) {
+  const target = e.target as HTMLElement | null
+  if (!item && target?.closest('input, textarea, [contenteditable="true"], .el-select__wrapper, .el-popper, .el-overlay')) {
+    return
+  }
+  e.preventDefault()
+  // 右键未选中的项 → 仅选中它;右键已选中的项 → 保留多选(操作作用于全部选中项)
+  if (item && section.value !== 'shares' && !selection.has(item.id)) {
+    selection.clear()
+    selection.add(item.id)
+  }
+  ctx.item = item
+  ctx.x = e.clientX
+  ctx.y = e.clientY
+  ctx.visible = true
+  // 贴边时回收到视口内
+  await nextTick()
+  const el = ctxRef.value
+  if (el) {
+    const r = el.getBoundingClientRect()
+    if (r.right > window.innerWidth) ctx.x = Math.max(8, window.innerWidth - r.width - 8)
+    if (r.bottom > window.innerHeight) ctx.y = Math.max(8, window.innerHeight - r.height - 8)
+  }
+}
+
+function ctxDo(key: string) {
+  const item = ctx.item
+  ctx.visible = false
+  if (key === 'bg-upload') { pickFiles(); return }
+  if (key === 'bg-mkdir') { mkdir(); return }
+  if (key === 'bg-refresh') { load(); return }
+  if (key === 'bg-empty') { emptyTrash(); return }
+  if (!item) return
+  const multi = selection.size > 1 && selection.has(item.id)
+  switch (key) {
+    case 'open': openItem(item); break
+    case 'download': multi ? batchZip() : downloadOne(item); break
+    case 'share': openShare(item); break
+    case 'detail': showDetail(item); break
+    case 'rename': renameItem(item); break
+    case 'move': multi ? batchMove() : moveOne(item); break
+    case 'delete': multi ? batchDelete() : deleteOne(item); break
+    case 'restore': multi ? batchRestore() : restoreOne(item); break
+    case 'purge': multi ? batchPurge() : purgeOne(item); break
+  }
+}
+
+// ---------- 键盘快捷键 ----------
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  return !!el?.closest?.('input, textarea, [contenteditable="true"]')
+}
+
+/** 有弹层打开时交给弹层自己处理快捷键。 */
+function overlayOpen(): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>('.el-overlay, .el-image-viewer__wrapper, .el-drawer'))
+    .some((el) => el.style.display !== 'none')
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (isTypingTarget(e.target)) return
+  if (e.key === 'Escape') {
+    if (ctx.visible) { ctx.visible = false; return }
+    if (overlayOpen()) return
+    if (selection.size) { selection.clear(); return }
+    if (searchMode.value) { keyword.value = ''; doSearch() }
+    return
+  }
+  if (overlayOpen() || !isFileSection.value) return
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+    e.preventDefault()
+    items.value.forEach((i: FileItem) => selection.add(i.id))
+  } else if (e.key === 'Delete' && selection.size) {
+    e.preventDefault()
+    batchDelete()
+  }
 }
 
 // ---------- 单项操作 ----------
@@ -1102,11 +1291,45 @@ async function trashDuplicate(id: number) {
 .crumb { cursor: pointer; transition: color 0.15s; }
 .crumb:hover { color: #409eff; }
 .batch-bar {
-  background: #ecf5ff; border: 1px solid #d9ecff; border-radius: 10px;
+  background: var(--mz-accent-bg); border: 1px solid var(--mz-accent-border); border-radius: 10px;
   padding: 8px 14px; margin-bottom: 12px; font-size: 13px;
   display: flex; align-items: center; gap: 8px;
   animation: batchIn 0.25s ease backwards;
 }
+.kbd-hint { margin-left: auto; font-size: 12px; color: var(--mz-text-muted); }
+
+/* 侧边栏存储分布 */
+.dist-bar {
+  display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 10px;
+  background: var(--mz-border);
+}
+/* 按占用比例伸展;min-width 保证占比极小的类别也可见 */
+.dist-bar span { flex: 0 1 0%; min-width: 4px; transition: flex-grow 0.5s ease; }
+.dist-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px;
+  font-size: 11px; color: var(--mz-text-muted);
+}
+.dist-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.dist-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+/* 右键菜单 */
+.ctx-menu {
+  position: fixed; z-index: 3000; min-width: 168px; padding: 4px;
+  background: var(--mz-surface-trans); backdrop-filter: blur(12px);
+  border: 1px solid var(--mz-border); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px;
+  font-size: 13px; cursor: pointer; color: var(--mz-text); transition: background 0.12s;
+}
+.ctx-item:hover { background: var(--mz-hover-bg); }
+.ctx-item.danger { color: #f56c6c; }
+.ctx-item.divided { margin-top: 4px; border-top: 1px solid var(--mz-border); border-radius: 0 0 6px 6px; }
+.ctx-enter-active { transition: opacity 0.12s ease, transform 0.12s ease; }
+.ctx-leave-active { transition: opacity 0.1s ease; }
+.ctx-enter-from { opacity: 0; transform: scale(0.96); transform-origin: top left; }
+.ctx-leave-to { opacity: 0; }
 .file-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .file-table th, .file-table td {
   text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--mz-border);
