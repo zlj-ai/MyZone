@@ -35,11 +35,13 @@ export interface Breadcrumb {
   name: string
 }
 
+/** status:0 有效 / 1 已取消 / 2 已过期 */
 export interface ShareItem {
   id: number
   token: string
   fileId: number
   fileName: string
+  fileExists: boolean
   isFolder: boolean
   size: number
   extractCode: string | null
@@ -48,6 +50,12 @@ export interface ShareItem {
   viewCount: number
   downloadCount: number
   createdAt: string
+}
+
+export interface ShareStats {
+  total: number
+  active: number
+  invalid: number
 }
 
 export interface InviteCode {

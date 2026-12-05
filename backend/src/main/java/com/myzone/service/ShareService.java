@@ -72,22 +72,71 @@ public class ShareService {
                 "extractCode", share.getExtractCode() == null ? "" : share.getExtractCode());
     }
 
-    public PageResult<Map<String, Object>> list(long userId, long page, long size) {
-        Page<Share> result = shareMapper.selectPage(new Page<>(page, size),
-                new LambdaQueryWrapper<Share>()
-                        .eq(Share::getUserId, userId)
-                        .orderByDesc(Share::getCreatedAt));
+    /**
+     * @param filter all=全部 / active=生效中 / invalid=已取消或已过期
+     */
+    public PageResult<Map<String, Object>> list(long userId, long page, long size, String filter) {
+        LambdaQueryWrapper<Share> wrapper = new LambdaQueryWrapper<Share>().eq(Share::getUserId, userId);
+        LocalDateTime now = LocalDateTime.now();
+        if ("active".equals(filter)) {
+            wrapper.and(w -> w.eq(Share::getStatus, 0)
+                    .and(x -> x.isNull(Share::getExpireAt).or().ge(Share::getExpireAt, now)));
+        } else if ("invalid".equals(filter)) {
+            wrapper.and(w -> w.ne(Share::getStatus, 0)
+                    .or(x -> x.isNotNull(Share::getExpireAt).lt(Share::getExpireAt, now)));
+        }
+        wrapper.orderByDesc(Share::getCreatedAt);
+        Page<Share> result = shareMapper.selectPage(new Page<>(page, size), wrapper);
         List<Map<String, Object>> items = result.getRecords().stream().map(this::toItem).toList();
         return new PageResult<>(items, result.getTotal());
     }
 
+    /** 各状态数量(用于筛选页签角标)。 */
+    public Map<String, Object> stats(long userId) {
+        List<Share> shares = userShares(userId);
+        long active = shares.stream().filter(s -> effectiveStatus(s) == 0).count();
+        long invalid = shares.size() - active;
+        return Map.of("total", (long) shares.size(), "active", active, "invalid", invalid);
+    }
+
     public void cancel(long userId, long shareId) {
+        Share share = requireOwned(userId, shareId);
+        share.setStatus(1);
+        shareMapper.updateById(share);
+    }
+
+    /** 删除一条已失效(已取消/已过期)的分享记录;生效中的需先取消。 */
+    public void removeRecord(long userId, long shareId) {
+        Share share = requireOwned(userId, shareId);
+        if (effectiveStatus(share) == 0) {
+            throw new ApiException("分享仍在生效中,请先取消分享");
+        }
+        shareMapper.deleteById(shareId);
+    }
+
+    /** 清理当前用户全部已失效分享,返回清理条数。 */
+    public int purgeInvalid(long userId) {
+        List<Long> ids = userShares(userId).stream()
+                .filter(s -> effectiveStatus(s) != 0)
+                .map(Share::getId)
+                .toList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        shareMapper.delete(new LambdaQueryWrapper<Share>().in(Share::getId, ids));
+        return ids.size();
+    }
+
+    private List<Share> userShares(long userId) {
+        return shareMapper.selectList(new LambdaQueryWrapper<Share>().eq(Share::getUserId, userId));
+    }
+
+    private Share requireOwned(long userId, long shareId) {
         Share share = shareMapper.selectById(shareId);
         if (share == null || share.getUserId() != userId) {
             throw new ApiException(404, "分享不存在");
         }
-        share.setStatus(1);
-        shareMapper.updateById(share);
+        return share;
     }
 
     private Map<String, Object> toItem(Share share) {
@@ -97,6 +146,7 @@ public class ShareService {
         item.put("token", share.getToken());
         item.put("fileId", share.getFileId());
         item.put("fileName", file == null ? "(已删除)" : file.getName());
+        item.put("fileExists", file != null);
         item.put("isFolder", file != null && Boolean.TRUE.equals(file.getIsFolder()));
         item.put("size", file == null ? 0 : file.getSize());
         item.put("extractCode", share.getExtractCode());

@@ -48,8 +48,15 @@
           <b>{{ section === 'trash' ? '🗑️ 回收站' : '🔗 我的分享' }}</b>
         </div>
         <div class="tools">
-          <el-input v-model="keyword" placeholder="搜索文件名..." clearable style="width: 220px"
-                    :prefix-icon="Search" @keyup.enter="doSearch" @clear="doSearch" />
+          <el-input v-model="keyword" :placeholder="section === 'shares' ? '搜索分享...' : '搜索文件名...'" clearable
+                    style="width: 220px" :prefix-icon="Search" @keyup.enter="doSearch" @clear="doSearch" />
+          <el-radio-group v-model="shareFilter" size="small" @change="page = 1; load()" v-if="section === 'shares'">
+            <el-radio-button value="all">全部 {{ shareStats.total }}</el-radio-button>
+            <el-radio-button value="active">有效 {{ shareStats.active }}</el-radio-button>
+            <el-radio-button value="invalid">已失效 {{ shareStats.invalid }}</el-radio-button>
+          </el-radio-group>
+          <el-button type="warning" plain :icon="Delete" @click="purgeInvalidShares"
+                     v-if="section === 'shares' && shareStats.invalid > 0">清理已失效</el-button>
           <el-select v-model="sortBy" style="width: 110px" @change="load" v-if="isFileSection">
             <el-option label="按名称" value="name" />
             <el-option label="按大小" value="size" />
@@ -128,7 +135,7 @@
       </div>
 
       <!-- 空状态 -->
-      <el-empty v-else-if="items.length === 0" :description="emptyText" />
+      <el-empty v-else-if="(section === 'shares' ? shareRows : items).length === 0" :description="emptyText" />
 
       <!-- 网格视图 -->
       <div v-else-if="viewMode === 'grid' && isFileSection" class="file-grid">
@@ -164,6 +171,55 @@
         </div>
       </div>
 
+      <!-- 我的分享专用表 -->
+      <div v-else-if="section === 'shares'" class="page-card share-panel" style="padding: 0">
+        <table class="file-table">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th style="width: 90px">大小</th>
+              <th style="width: 96px">提取码</th>
+              <th style="width: 84px">状态</th>
+              <th style="width: 190px">有效期</th>
+              <th style="width: 104px">访问/下载</th>
+              <th style="width: 214px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in shareRows" :key="s.id" :class="{ 'row-off': s.status !== 0 }">
+              <td>
+                <div class="fname" :class="{ link: s.status === 0 }"
+                     @click="s.status === 0 && openSharePage(s)">
+                  <span class="icon">{{ s.isFolder ? '📁' : '📦' }}</span>
+                  <span :class="{ muted: !s.fileExists }">{{ s.fileName }}</span>
+                </div>
+                <div class="sub muted">创建于 {{ formatDate(s.createdAt) }}</div>
+              </td>
+              <td class="muted">{{ s.isFolder ? '-' : formatSize(s.size) }}</td>
+              <td>
+                <el-tooltip v-if="s.extractCode && s.status === 0" content="点击复制提取码" placement="top">
+                  <code class="code-chip" @click="copyText(s.extractCode, '提取码已复制')">{{ s.extractCode }}</code>
+                </el-tooltip>
+                <span v-else class="muted">{{ s.extractCode || '-' }}</span>
+              </td>
+              <td>
+                <el-tag size="small" :type="shareStatusType(s.status)">{{ shareStatusText(s.status) }}</el-tag>
+              </td>
+              <td class="muted">{{ shareExpiry(s) }}</td>
+              <td class="muted">👁 {{ s.viewCount }} · ⬇ {{ s.downloadCount }}</td>
+              <td>
+                <template v-if="s.status === 0">
+                  <el-button link type="primary" @click="openSharePage(s)">打开</el-button>
+                  <el-button link type="primary" @click="copyShare(s)">复制链接</el-button>
+                  <el-button link type="danger" @click="cancelShare(s)">取消分享</el-button>
+                </template>
+                <el-button v-else link type="danger" @click="removeShareRecord(s)">删除记录</el-button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
       <!-- 列表视图 / 回收站列表 -->
       <div v-else class="page-card" style="padding: 0">
         <table class="file-table">
@@ -196,10 +252,6 @@
                 <template v-if="section === 'trash'">
                   <el-button link type="primary" @click="restoreOne(item)">还原</el-button>
                   <el-button link type="danger" @click="purgeOne(item)">彻底删除</el-button>
-                </template>
-                <template v-else-if="section === 'shares'">
-                  <el-button link type="primary" @click="copyShare(item as any)">复制链接</el-button>
-                  <el-button link type="danger" @click="cancelShare(item as any)">取消分享</el-button>
                 </template>
                 <template v-else>
                   <el-button v-if="!item.isFolder" link type="primary" @click="downloadOne(item)">下载</el-button>
@@ -375,13 +427,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, FolderAdd, Upload, CaretTop, CaretBottom, Fold, Loading as LoadingIcon } from '@element-plus/icons-vue'
+import { Search, FolderAdd, Upload, CaretTop, CaretBottom, Fold, Delete, Loading as LoadingIcon } from '@element-plus/icons-vue'
 import { fileApi } from '../api/file'
 import { shareApi } from '../api/share'
+import type { ShareFilter } from '../api/share'
 import { authApi } from '../api/auth'
 import { inviteApi } from '../api/invite'
 import type { MyInvite } from '../api/invite'
-import type { FileItem, ShareItem, StorageSummary, Breadcrumb } from '../types'
+import type { FileItem, ShareItem, ShareStats, StorageSummary, Breadcrumb } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { useUploadStore } from '../stores/upload'
 import { formatSize, formatDate, categoryIcon, isImage, isVideo, isAudio, isPdf, isText } from '../utils/format'
@@ -441,15 +494,28 @@ const detailDlg = reactive({ visible: false, item: null as FileItem | null })
 const inviteDlg = reactive({ visible: false, count: 1, generated: 0, items: [] as MyInvite[], saving: false })
 const genMax = computed(() => (auth.isAdmin ? 20 : Math.max(1, 5 - inviteDlg.generated)))
 const viewer = reactive({ visible: false, urls: [] as string[], index: 0 })
+const shareFilter = ref<ShareFilter>('all')
+const shareStats = ref<ShareStats>({ total: 0, active: 0, invalid: 0 })
 
 const isFileSection = computed(() => section.value !== 'trash' && section.value !== 'shares')
+/** 分享页签:状态由服务端筛选,关键字按名称在前端过滤 */
+const shareRows = computed<ShareItem[]>(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  const rows = items.value as ShareItem[]
+  return kw ? rows.filter((s) => s.fileName.toLowerCase().includes(kw)) : rows
+})
 const percent = computed(() => {
   if (!summary.value || !summary.value.quotaBytes) return 0
   return Math.min(100, Math.round((summary.value.usedBytes / summary.value.quotaBytes) * 100))
 })
 const emptyText = computed(() => {
   if (section.value === 'trash') return '回收站是空的'
-  if (section.value === 'shares') return '还没有创建分享'
+  if (section.value === 'shares') {
+    if (keyword.value.trim()) return `没有找到「${keyword.value.trim()}」相关的分享`
+    if (shareFilter.value === 'active') return '没有生效中的分享'
+    if (shareFilter.value === 'invalid') return '没有已失效的分享'
+    return '还没有创建分享,在文件上点「⋯ → 分享」即可生成链接'
+  }
   if (searchMode.value) return `没有找到「${keyword.value}」相关文件`
   return '这里空空如也,上传一些文件吧'
 })
@@ -492,9 +558,15 @@ async function load() {
       items.value = r.records
       total.value = r.total
     } else if (section.value === 'shares') {
-      const r = await shareApi.list(page.value, size)
-      items.value = r.records as any
+      const [r, st] = await Promise.all([shareApi.list(page.value, size, shareFilter.value), shareApi.stats()])
+      items.value = r.records
       total.value = r.total
+      shareStats.value = st
+      // 末页记录被清理后回退一页
+      if (items.value.length === 0 && page.value > 1) {
+        page.value--
+        return load()
+      }
     } else {
       const r = await fileApi.list({
         parentId: searchMode.value ? undefined : parentId.value,
@@ -546,6 +618,7 @@ async function copySha(sha: string) {
 }
 
 function doSearch() {
+  if (section.value === 'shares') return // 分享页关键字为前端过滤,无需请求
   if (keyword.value.trim()) {
     searchMode.value = true
     section.value = 'all'
@@ -702,20 +775,48 @@ function openShare(item: FileItem) {
   shareDialog.value.open(item.id, item.name)
 }
 
-async function copyShare(share: ShareItem) {
-  const link = `${location.origin}/s/${share.token}`
-  try {
-    await navigator.clipboard.writeText(link)
-    ElMessage.success('链接已复制')
-  } catch {
-    ElMessage.warning('复制失败')
-  }
+function shareStatusText(status: number): string {
+  return { 0: '有效', 1: '已取消', 2: '已过期' }[status] || '未知'
+}
+
+function shareStatusType(status: number): string {
+  return { 0: 'success', 1: 'info', 2: 'warning' }[status] || 'info'
+}
+
+function shareExpiry(s: ShareItem): string {
+  if (!s.expireAt) return '永久有效'
+  const until = formatDate(s.expireAt).slice(0, 16)
+  return s.status === 2 ? `已于 ${until} 过期` : `至 ${until}`
+}
+
+function openSharePage(s: ShareItem) {
+  window.open(`${location.origin}/s/${s.token}`, '_blank')
+}
+
+function copyShare(share: ShareItem) {
+  return copyText(`${location.origin}/s/${share.token}`, '链接已复制')
 }
 
 async function cancelShare(share: ShareItem) {
-  await ElMessageBox.confirm('取消后该链接立即失效,确定?', '取消分享', { type: 'warning' })
+  await ElMessageBox.confirm(`取消后「${share.fileName}」的分享链接立即失效,确定?`, '取消分享',
+    { type: 'warning' })
   await shareApi.cancel(share.id)
-  ElMessage.success('已取消')
+  ElMessage.success('已取消分享')
+  load()
+}
+
+async function removeShareRecord(share: ShareItem) {
+  await shareApi.removeRecord(share.id)
+  ElMessage.success('记录已删除')
+  load()
+}
+
+async function purgeInvalidShares() {
+  await ElMessageBox.confirm(
+    `将删除全部 ${shareStats.value.invalid} 条已失效(已取消/已过期)的分享记录,此操作不可恢复,确定?`,
+    '清理已失效分享', { type: 'warning' })
+  const n = await shareApi.purgeInvalid()
+  ElMessage.success(`已清理 ${n} 条记录`)
   load()
 }
 
@@ -1019,6 +1120,20 @@ async function trashDuplicate(id: number) {
   border: 1px solid #f3d19e; border-radius: 4px; padding: 0 4px; white-space: nowrap;
 }
 .file-table tbody tr { transition: background 0.15s; }
+
+/* 我的分享 */
+.file-table td { transition: opacity 0.25s; }
+.share-panel .fname.link { cursor: pointer; }
+.share-panel .sub { font-size: 11px; margin: 2px 0 0 22px; }
+.share-panel tr.row-off td { opacity: 0.55; }
+.share-panel tr.row-off:hover td { opacity: 0.85; }
+.code-chip {
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px; letter-spacing: 1px;
+  background: var(--mz-hover-bg); border: 1px dashed var(--mz-border); border-radius: 4px;
+  padding: 1px 8px; cursor: pointer; transition: color 0.15s, border-color 0.15s, transform 0.15s;
+}
+.code-chip:hover { color: #409eff; border-color: #409eff; }
+.code-chip:active { transform: scale(0.96); }
 @keyframes batchIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }

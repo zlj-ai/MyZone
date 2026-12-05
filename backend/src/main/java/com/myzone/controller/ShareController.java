@@ -49,8 +49,15 @@ public class ShareController {
     @GetMapping("/shares/list")
     public ApiResponse<PageResult<Map<String, Object>>> list(
             @RequestParam(defaultValue = "1") long page,
-            @RequestParam(defaultValue = "50") long size) {
-        return ApiResponse.ok(shareService.list(SecurityUtils.currentUser().id(), page, Math.min(size, 200)));
+            @RequestParam(defaultValue = "50") long size,
+            @RequestParam(required = false) String filter) {
+        return ApiResponse.ok(shareService.list(SecurityUtils.currentUser().id(),
+                page, Math.min(size, 200), filter));
+    }
+
+    @GetMapping("/shares/stats")
+    public ApiResponse<Map<String, Object>> stats() {
+        return ApiResponse.ok(shareService.stats(SecurityUtils.currentUser().id()));
     }
 
     @PostMapping("/shares/create")
@@ -61,6 +68,17 @@ public class ShareController {
     @DeleteMapping("/shares/{id}")
     public ApiResponse<Void> cancel(@PathVariable long id) {
         shareService.cancel(SecurityUtils.currentUser().id(), id);
+        return ApiResponse.ok();
+    }
+
+    @DeleteMapping("/shares/expired")
+    public ApiResponse<Integer> purgeInvalid() {
+        return ApiResponse.ok(shareService.purgeInvalid(SecurityUtils.currentUser().id()));
+    }
+
+    @DeleteMapping("/shares/{id}/record")
+    public ApiResponse<Void> removeRecord(@PathVariable long id) {
+        shareService.removeRecord(SecurityUtils.currentUser().id(), id);
         return ApiResponse.ok();
     }
 

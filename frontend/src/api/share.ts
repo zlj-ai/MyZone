@@ -1,5 +1,7 @@
 import { http } from './http'
-import type { PageResult, ShareItem } from '../types'
+import type { PageResult, ShareItem, ShareStats } from '../types'
+
+export type ShareFilter = 'all' | 'active' | 'invalid'
 
 export interface ShareAccessInfo {
   name: string
@@ -23,13 +25,20 @@ export interface ShareAccessData extends ShareAccessInfo {
 }
 
 export const shareApi = {
-  list: (page: number, size: number) =>
-    http.get<unknown, PageResult<ShareItem>>('/shares/list', { params: { page, size } }),
+  list: (page: number, size: number, filter: ShareFilter = 'all') =>
+    http.get<unknown, PageResult<ShareItem>>('/shares/list', {
+      params: { page, size, filter: filter === 'all' ? undefined : filter }
+    }),
+  stats: () => http.get<unknown, ShareStats>('/shares/stats'),
   create: (fileId: number, extractCode: string, expireDays: number) =>
     http.post<unknown, { id: number; token: string; extractCode: string }>('/shares/create', {
       fileId, extractCode: extractCode || null, expireDays
     }),
   cancel: (id: number) => http.delete(`/shares/${id}`),
+  /** 删除一条已失效(已取消/已过期)的分享记录 */
+  removeRecord: (id: number) => http.delete(`/shares/${id}/record`),
+  /** 清理全部已失效分享,返回清理条数 */
+  purgeInvalid: () => http.delete<unknown, number>('/shares/expired'),
 
   // 公开访问
   info: (token: string) =>
